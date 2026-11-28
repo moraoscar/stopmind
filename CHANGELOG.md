@@ -19,10 +19,10 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 ```text
 ¡STOPMind! ahora es aún más divertido, personalizable y pulido!
 
-• Avatares y colores: elige entre 16 personajes inclusivos y 12 colores de fondo para destacar en cada sala y en el podio. Tu avatar se guarda en tu teléfono.
+• Avatares y colores.
 • Celebración con confeti: quienes queden en 1.er lugar en cada ronda (y en el podio final) celebran con confeti en toda la pantalla.
 • Finaliza la partida cuando quieras: cierra el juego en cualquier ronda conservando los puntajes acumulados para ver al ganador al instante.
-• Mejora visual: corregido el ajuste del selector de cantidad de rondas (+ / −) en pantallas compactas para que siempre quede bien alineado.
+• Mejora visuales.
 ```
 
 ### Detalle técnico (Agregado)
