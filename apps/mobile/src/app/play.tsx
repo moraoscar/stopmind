@@ -14,7 +14,9 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { startsWithLetter } from '@stopmind/shared';
+import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
 import { useGame } from '../context/GameContext';
+import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
   COLORS,
   FONT_SIZES,
@@ -49,6 +51,7 @@ export default function PlayScreen() {
   } = useGame();
 
   const activeConfig = room?.config ?? config;
+  const duoRail = useIphoneDuoRail();
   const categories = useMemo(
     () => activeConfig.categories,
     [activeConfig.categories]
@@ -557,35 +560,37 @@ export default function PlayScreen() {
               )}
             </View>
 
-            <Pressable
-              onPress={handlePrimaryAction}
-              disabled={isInputBlocked}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                isFinalCategoryStep ? styles.stopBtn : styles.nextBtn,
-                pressed && styles.actionBtnPressed,
-                isInputBlocked && styles.actionBtnDisabled,
-              ]}
-              accessibilityRole="button"
-              accessibilityLabel={isFinalCategoryStep ? 'STOP' : 'Siguiente'}
-            >
-              {isHintLocked ? (
-                <>
-                  <Ionicons name="lock-closed" size={16} color="#FFFFFF" />
-                  <Text style={styles.actionBtnText}>{hintLockRemaining}s</Text>
-                </>
-              ) : isFinalCategoryStep ? (
-                <>
-                  <Ionicons name="hand-left" size={18} color="#FFFFFF" />
-                  <Text style={styles.actionBtnText}>STOP</Text>
-                </>
-              ) : (
-                <>
-                  <Text style={styles.actionBtnText}>SIGUIENTE</Text>
-                  <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
-                </>
-              )}
-            </Pressable>
+            {!duoRail.isDuoRailActive && (
+              <Pressable
+                onPress={handlePrimaryAction}
+                disabled={isInputBlocked}
+                style={({ pressed }) => [
+                  styles.actionBtn,
+                  isFinalCategoryStep ? styles.stopBtn : styles.nextBtn,
+                  pressed && styles.actionBtnPressed,
+                  isInputBlocked && styles.actionBtnDisabled,
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel={isFinalCategoryStep ? 'STOP' : 'Siguiente'}
+              >
+                {isHintLocked ? (
+                  <>
+                    <Ionicons name="lock-closed" size={16} color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>{hintLockRemaining}s</Text>
+                  </>
+                ) : isFinalCategoryStep ? (
+                  <>
+                    <Ionicons name="hand-left" size={18} color="#FFFFFF" />
+                    <Text style={styles.actionBtnText}>STOP</Text>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.actionBtnText}>SIGUIENTE</Text>
+                    <Ionicons name="arrow-forward" size={18} color="#FFFFFF" />
+                  </>
+                )}
+              </Pressable>
+            )}
           </View>
         </View>
 
@@ -615,6 +620,47 @@ export default function PlayScreen() {
           </View>
         )}
       </KeyboardAvoidingView>
+
+      {/* iPhone Duo side rail: moves SIGUIENTE / STOP to bottom thumb zone (above keyboard) */}
+      {duoRail.isDuoRailActive && (
+        <DuoSideRail
+          rail={duoRail}
+          avoidKeyboard
+          actions={
+            [
+              isHintLocked
+                ? {
+                    key: 'locked',
+                    label: `${hintLockRemaining}s`,
+                    icon: 'lock-closed',
+                    onPress: () => undefined,
+                    variant: 'primary',
+                    disabled: true,
+                    accessibilityLabel: `Bloqueado ${hintLockRemaining} segundos`,
+                  }
+                : isFinalCategoryStep
+                  ? {
+                      key: 'stop',
+                      label: 'STOP',
+                      icon: 'hand-left',
+                      onPress: handlePrimaryAction,
+                      variant: 'danger',
+                      disabled: isInputBlocked,
+                      accessibilityLabel: 'STOP',
+                    }
+                  : {
+                      key: 'next',
+                      label: 'Siguiente',
+                      icon: 'arrow-forward',
+                      onPress: handlePrimaryAction,
+                      variant: 'primary',
+                      disabled: isInputBlocked,
+                      accessibilityLabel: 'Siguiente categoría',
+                    },
+            ] satisfies DuoRailAction[]
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }

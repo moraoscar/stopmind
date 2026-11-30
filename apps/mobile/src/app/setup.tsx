@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { QrInviteModal } from '../components/QrInviteModal';
+import { DuoSideRail } from '../components/DuoSideRail';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { QrInviteModal } from '../components/QrInviteModal';
 import {
   BONUS_CATEGORIES,
   DEFAULT_CATEGORIES,
@@ -24,6 +25,7 @@ import {
   TIME_PRESETS,
 } from '../constants/game';
 import { useGame } from '../context/GameContext';
+import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
   COLORS,
   FONT_SIZES,
@@ -62,6 +64,7 @@ export default function SetupScreen() {
   const [showNetworkConfig, setShowNetworkConfig] = useState(false);
   const [serverInput, setServerInput] = useState(serverUrl);
   const initializedRef = useRef(false);
+  const duoRail = useIphoneDuoRail();
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -865,23 +868,25 @@ export default function SetupScreen() {
           </View>
         </ScrollView>
 
-        {/* Bottom Play Button */}
-        <View style={styles.footer}>
-          <Pressable
-            onPress={startGame}
-            style={({ pressed }) => [
-              styles.startBtn,
-              pressed && styles.startBtnPressed,
-            ]}
-          >
-            <Ionicons name="play-circle" size={24} color="#FFFFFF" />
-            <Text style={styles.startBtnText}>
-              {playersCount > 1
-                ? `JUGAR (${playersCount} JUGADORES)`
-                : 'JUGAR'}
-            </Text>
-          </Pressable>
-        </View>
+        {/* Bottom Play Button (moved to side rail on iPhone Duo) */}
+        {!duoRail.isDuoRailActive && (
+          <View style={styles.footer}>
+            <Pressable
+              onPress={startGame}
+              style={({ pressed }) => [
+                styles.startBtn,
+                pressed && styles.startBtnPressed,
+              ]}
+            >
+              <Ionicons name="play-circle" size={24} color="#FFFFFF" />
+              <Text style={styles.startBtnText}>
+                {playersCount > 1
+                  ? `JUGAR (${playersCount} JUGADORES)`
+                  : 'JUGAR'}
+              </Text>
+            </Pressable>
+          </View>
+        )}
 
         <QrInviteModal
           visible={qrVisible}
@@ -893,6 +898,35 @@ export default function SetupScreen() {
           isOnline={roomMode === 'online'}
         />
       </KeyboardAvoidingView>
+
+      {/* iPhone Duo side rail: Inicio arriba, JUGAR abajo debajo del Wi-Fi */}
+      {duoRail.isDuoRailActive && (
+        <DuoSideRail
+          rail={duoRail}
+          actions={[
+            {
+              key: 'home',
+              label: 'Inicio',
+              icon: 'home-outline',
+              onPress: leaveGame,
+              variant: 'secondary',
+              accessibilityLabel: 'Volver al inicio',
+            },
+            {
+              key: 'play',
+              label: 'Jugar',
+              sublabel: playersCount > 1 ? `${playersCount} jug.` : undefined,
+              icon: 'play-circle',
+              onPress: startGame,
+              variant: 'danger',
+              accessibilityLabel:
+                playersCount > 1
+                  ? `Jugar con ${playersCount} jugadores`
+                  : 'Jugar',
+            },
+          ]}
+        />
+      )}
     </SafeAreaView>
   );
 }

@@ -11,6 +11,11 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Agregado
+- **Riel lateral dedicado para iPhone Duo en iOS 27 (`iphoneDuo.ts`, `useIphoneDuoRail.ts`, `DuoSideRail.tsx`, `setup.tsx`, `play.tsx`, `results.tsx`)**:
+  - Detecta de forma exclusiva el **iPhone Duo** cuando iOS 27 muestra la barra lateral vertical debajo de la hora y señal Wi-Fi (sin afectar iPhones tradicionales, iPad ni Android).
+  - Mueve automáticamente los botones principales (**Jugar**, **Siguiente**, **STOP**, **Jugar de nuevo**, **Finalizar** e **Inicio**) a la columna lateral derecha al alcance del pulgar, liberando espacio vertical para las categorías, el teclado y los resultados.
+
 ---
 
 ## [1.2.1] - 2026-11-27

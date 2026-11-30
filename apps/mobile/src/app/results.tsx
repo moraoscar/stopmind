@@ -10,9 +10,11 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { PlayerAvatar } from '../components/PlayerAvatar';
 import { ConfettiCelebration } from '../components/ConfettiCelebration';
+import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 import { useGame } from '../context/GameContext';
+import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
   COLORS,
   FONT_SIZES,
@@ -63,6 +65,7 @@ export default function ResultsScreen() {
   } = useGame();
 
   const reviewTriggeredRef = useRef(false);
+  const duoRail = useIphoneDuoRail();
   const isFinalRound = Boolean(roundResults?.isFinalRound);
 
   useEffect(() => {
@@ -439,79 +442,146 @@ export default function ResultsScreen() {
         )}
       </ScrollView>
 
-      {/* Footer Actions */}
-      <View style={styles.footer}>
-        {!roundResults.isFinalRound ? (
-          isHost ? (
-            <View style={styles.betweenRoundsActions}>
-              <Pressable
-                onPress={nextRound}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  pressed && styles.primaryBtnPressed,
-                ]}
-              >
-                <Text style={styles.primaryBtnText}>
-                  SIGUIENTE RONDA ({roundResults.roundNumber + 1}/
-                  {roundResults.totalRounds})
-                </Text>
-                <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
-              </Pressable>
+      {/* Footer Actions (moved to side rail on iPhone Duo) */}
+      {(!duoRail.isDuoRailActive || (!roundResults.isFinalRound && !isHost)) && (
+        <View style={styles.footer}>
+          {!roundResults.isFinalRound ? (
+            isHost ? (
+              <View style={styles.betweenRoundsActions}>
+                <Pressable
+                  onPress={nextRound}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    pressed && styles.primaryBtnPressed,
+                  ]}
+                >
+                  <Text style={styles.primaryBtnText}>
+                    SIGUIENTE RONDA ({roundResults.roundNumber + 1}/
+                    {roundResults.totalRounds})
+                  </Text>
+                  <Ionicons name="arrow-forward" size={20} color="#FFFFFF" />
+                </Pressable>
 
-              <Pressable
-                onPress={confirmFinishGame}
-                style={({ pressed }) => [
-                  styles.finishEarlyBtn,
-                  pressed && styles.finishEarlyBtnPressed,
-                ]}
-              >
-                <Ionicons name="flag-outline" size={16} color={COLORS.stopRed} />
-                <Text style={styles.finishEarlyBtnText}>Finalizar partida</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <View style={styles.guestFooterRow}>
-              <View style={[styles.guestWaitBar, styles.flexBtn]}>
-                <Text style={styles.guestWaitText}>
-                  Esperando al anfitrión para la ronda{' '}
-                  {roundResults.roundNumber + 1}…
-                </Text>
+                <Pressable
+                  onPress={confirmFinishGame}
+                  style={({ pressed }) => [
+                    styles.finishEarlyBtn,
+                    pressed && styles.finishEarlyBtnPressed,
+                  ]}
+                >
+                  <Ionicons name="flag-outline" size={16} color={COLORS.stopRed} />
+                  <Text style={styles.finishEarlyBtnText}>Finalizar partida</Text>
+                </Pressable>
               </View>
+            ) : (
+              <View style={styles.guestFooterRow}>
+                <View style={[styles.guestWaitBar, styles.flexBtn]}>
+                  <Text style={styles.guestWaitText}>
+                    Esperando al anfitrión para la ronda{' '}
+                    {roundResults.roundNumber + 1}…
+                  </Text>
+                </View>
+                {!duoRail.isDuoRailActive && (
+                  <Pressable
+                    onPress={confirmGuestLeave}
+                    style={styles.guestLeaveBtn}
+                    accessibilityLabel="Salir de la partida"
+                  >
+                    <Ionicons name="exit-outline" size={18} color={COLORS.inkMuted} />
+                    <Text style={styles.guestLeaveText}>Salir</Text>
+                  </Pressable>
+                )}
+              </View>
+            )
+          ) : (
+            <View style={styles.finalActions}>
+              {isHost && (
+                <Pressable
+                  onPress={playAgain}
+                  style={({ pressed }) => [
+                    styles.primaryBtn,
+                    styles.flexBtn,
+                    pressed && styles.primaryBtnPressed,
+                  ]}
+                >
+                  <Ionicons name="refresh" size={18} color="#FFFFFF" />
+                  <Text style={styles.primaryBtnText}>JUGAR DE NUEVO</Text>
+                </Pressable>
+              )}
               <Pressable
-                onPress={confirmGuestLeave}
-                style={styles.guestLeaveBtn}
-                accessibilityLabel="Salir de la partida"
+                onPress={leaveGame}
+                style={[styles.secondaryBtn, !isHost && styles.flexBtn]}
               >
-                <Ionicons name="exit-outline" size={18} color={COLORS.inkMuted} />
-                <Text style={styles.guestLeaveText}>Salir</Text>
+                <Ionicons name="home-outline" size={18} color={COLORS.ink} />
+                <Text style={styles.secondaryBtnText}>Inicio</Text>
               </Pressable>
             </View>
-          )
-        ) : (
-          <View style={styles.finalActions}>
-            {isHost && (
-              <Pressable
-                onPress={playAgain}
-                style={({ pressed }) => [
-                  styles.primaryBtn,
-                  styles.flexBtn,
-                  pressed && styles.primaryBtnPressed,
-                ]}
-              >
-                <Ionicons name="refresh" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>JUGAR DE NUEVO</Text>
-              </Pressable>
-            )}
-            <Pressable
-              onPress={leaveGame}
-              style={[styles.secondaryBtn, !isHost && styles.flexBtn]}
-            >
-              <Ionicons name="home-outline" size={18} color={COLORS.ink} />
-              <Text style={styles.secondaryBtnText}>Inicio</Text>
-            </Pressable>
-          </View>
-        )}
-      </View>
+          )}
+        </View>
+      )}
+
+      {/* iPhone Duo side rail: Siguiente ronda / Finalizar / Jugar de nuevo / Inicio */}
+      {duoRail.isDuoRailActive && (
+        <DuoSideRail
+          rail={duoRail}
+          actions={(() => {
+            const actions: DuoRailAction[] = [];
+            if (!roundResults.isFinalRound) {
+              if (isHost) {
+                actions.push(
+                  {
+                    key: 'finish-early',
+                    label: 'Finalizar',
+                    icon: 'flag-outline',
+                    onPress: confirmFinishGame,
+                    variant: 'dangerOutline',
+                    accessibilityLabel: 'Finalizar partida',
+                  },
+                  {
+                    key: 'next-round',
+                    label: 'Siguiente',
+                    sublabel: `${roundResults.roundNumber + 1}/${roundResults.totalRounds}`,
+                    icon: 'arrow-forward',
+                    onPress: nextRound,
+                    variant: 'primary',
+                    accessibilityLabel: `Siguiente ronda ${roundResults.roundNumber + 1} de ${roundResults.totalRounds}`,
+                  }
+                );
+              } else {
+                actions.push({
+                  key: 'guest-leave',
+                  label: 'Salir',
+                  icon: 'exit-outline',
+                  onPress: confirmGuestLeave,
+                  variant: 'secondary',
+                  accessibilityLabel: 'Salir de la partida',
+                });
+              }
+            } else {
+              actions.push({
+                key: 'home',
+                label: 'Inicio',
+                icon: 'home-outline',
+                onPress: leaveGame,
+                variant: 'secondary',
+                accessibilityLabel: 'Volver al inicio',
+              });
+              if (isHost) {
+                actions.push({
+                  key: 'play-again',
+                  label: 'Jugar',
+                  sublabel: 'de nuevo',
+                  icon: 'refresh',
+                  onPress: playAgain,
+                  variant: 'primary',
+                  accessibilityLabel: 'Jugar de nuevo',
+                });
+              }
+            }
+            return actions;
+          })()}
+        />
+      )}
 
       {/* Full-screen confetti celebration for 1st-place participant(s) each round */}
       <ConfettiCelebration
