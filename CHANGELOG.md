@@ -16,6 +16,9 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
   - Detecta de forma exclusiva el **iPhone Duo** cuando iOS 27 muestra la barra lateral vertical debajo de la hora y señal Wi-Fi (sin afectar iPhones tradicionales, iPad ni Android).
   - Mueve automáticamente los botones principales (**Jugar**, **Siguiente**, **STOP**, **Jugar de nuevo**, **Finalizar** e **Inicio**) a la columna lateral derecha al alcance del pulgar, liberando espacio vertical para las categorías, el teclado y los resultados.
 
+### Corregido
+- **Solicitud de permiso de cámara conforme a Apple Guideline 5.1.1 (`QrScannerView.tsx`)**: reemplazado el botón `"Permitir cámara"` por `"Continuar"` y ajustado el texto previo al diálogo del sistema para describir el uso del escáner QR de forma neutral, manteniendo el enlace a **Ajustes** cuando el acceso está desactivado y la alternativa de código manual.
+
 ---
 
 ## [1.2.1] - 2026-11-27

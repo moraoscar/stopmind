@@ -64,13 +64,13 @@ export function QrScannerView({
         <Ionicons name="qr-code-outline" size={44} color={COLORS.indigo} />
         <Text style={styles.fallbackTitle}>
           {blocked
-            ? 'Cámara desactivada en Ajustes'
-            : 'Permiso de cámara opcional'}
+            ? 'Acceso a la cámara desactivado'
+            : 'Escáner de código QR'}
         </Text>
         <Text style={styles.fallbackDesc}>
           {blocked
-            ? 'Puedes activar la cámara en Ajustes para escanear el QR, o unirte directamente con el código de sala.'
-            : 'Usamos la cámara solo para escanear el código QR del anfitrión. También puedes unirte sin cámara usando el código manual.'}
+            ? 'El escáner QR requiere acceso a la cámara. Si deseas usarlo, puedes activarlo en Ajustes o unirte con el código manual.'
+            : 'Usamos la cámara únicamente para leer el código QR de la sala. También puedes unirte sin cámara usando el código manual.'}
         </Text>
         <View style={styles.permActions}>
           <Pressable
@@ -84,7 +84,7 @@ export function QrScannerView({
             }}
           >
             <Text style={styles.permBtnText}>
-              {blocked ? 'Abrir Ajustes' : 'Permitir cámara'}
+              {blocked ? 'Abrir Ajustes' : 'Continuar'}
             </Text>
           </Pressable>
           {onSwitchToManual && (
