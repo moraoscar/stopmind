@@ -8,30 +8,30 @@
 
 /* Begin PBXBuildFile section */
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
-		28486E8A82A6FF1DBD2C924D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 5D652DD74FB07D658448380A /* PrivacyInfo.xcprivacy */; };
+		31CB1A4A85A035F48953373A /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3B11647BCC8DDCF1EF38451 /* ExpoModulesProvider.swift */; };
 		3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */; };
+		A86696A28C1C438F979E6515 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7C36BE1E31D8FEAE07FABDE4 /* PrivacyInfo.xcprivacy */; };
 		BB2F792D24A3F905000567C9 /* Expo.plist in Resources */ = {isa = PBXBuildFile; fileRef = BB2F792C24A3F905000567C9 /* Expo.plist */; };
-		C65F8D61C63E47D5C1EFE192 /* ExpoModulesProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0C63776A3CAA81A85A2E483 /* ExpoModulesProvider.swift */; };
+		EAC4E275A2E68A960E5A587E /* libPods-StopMind.a in Frameworks */ = {isa = PBXBuildFile; fileRef = CCF3EBEF54E10BD7421F03D6 /* libPods-StopMind.a */; };
 		F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748412D0307B40044C1D9 /* AppDelegate.swift */; };
 		F11748442D0307B40044C1D9 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11748432D0307B40044C1D9 /* SceneDelegate.swift */; };
-		F7C30768A6862444E396498C /* libPods-StopMind.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 7836E11217480E0D5A4A6FE7 /* libPods-StopMind.a */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		13B07F961A680F5B00A75B9A /* StopMind.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = StopMind.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = StopMind/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = StopMind/Info.plist; sourceTree = "<group>"; };
-		51BCCB0BBABA620ED6E5B0CB /* Pods-StopMind.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-StopMind.release.xcconfig"; path = "Target Support Files/Pods-StopMind/Pods-StopMind.release.xcconfig"; sourceTree = "<group>"; };
-		5D652DD74FB07D658448380A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = StopMind/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
-		7836E11217480E0D5A4A6FE7 /* libPods-StopMind.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-StopMind.a"; sourceTree = BUILT_PRODUCTS_DIR; };
-		A7FAD224162F7620061C34FB /* Pods-StopMind.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-StopMind.debug.xcconfig"; path = "Target Support Files/Pods-StopMind/Pods-StopMind.debug.xcconfig"; sourceTree = "<group>"; };
+		14464784F853A25C0BEB79F7 /* Pods-StopMind.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-StopMind.release.xcconfig"; path = "Target Support Files/Pods-StopMind/Pods-StopMind.release.xcconfig"; sourceTree = "<group>"; };
+		7C36BE1E31D8FEAE07FABDE4 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; name = PrivacyInfo.xcprivacy; path = StopMind/PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		90999CD3420B3F44331BCE42 /* Pods-StopMind.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-StopMind.debug.xcconfig"; path = "Target Support Files/Pods-StopMind/Pods-StopMind.debug.xcconfig"; sourceTree = "<group>"; };
 		AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = SplashScreen.storyboard; path = StopMind/SplashScreen.storyboard; sourceTree = "<group>"; };
 		BB2F792C24A3F905000567C9 /* Expo.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; path = Expo.plist; sourceTree = "<group>"; };
+		CCF3EBEF54E10BD7421F03D6 /* libPods-StopMind.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-StopMind.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
-		F0C63776A3CAA81A85A2E483 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-StopMind/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 		F11748412D0307B40044C1D9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = StopMind/AppDelegate.swift; sourceTree = "<group>"; };
 		F11748432D0307B40044C1D9 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = SceneDelegate.swift; path = StopMind/SceneDelegate.swift; sourceTree = "<group>"; };
 		F11748442D0722820044C1D9 /* StopMind-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = "StopMind-Bridging-Header.h"; path = "StopMind/StopMind-Bridging-Header.h"; sourceTree = "<group>"; };
+		F3B11647BCC8DDCF1EF38451 /* ExpoModulesProvider.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; name = ExpoModulesProvider.swift; path = "Pods/Target Support Files/Pods-StopMind/ExpoModulesProvider.swift"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -39,7 +39,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F7C30768A6862444E396498C /* libPods-StopMind.a in Frameworks */,
+				EAC4E275A2E68A960E5A587E /* libPods-StopMind.a in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -56,7 +56,7 @@
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				AA286B85B6C04FC6940260E9 /* SplashScreen.storyboard */,
-				5D652DD74FB07D658448380A /* PrivacyInfo.xcprivacy */,
+				7C36BE1E31D8FEAE07FABDE4 /* PrivacyInfo.xcprivacy */,
 			);
 			name = StopMind;
 			sourceTree = "<group>";
@@ -65,25 +65,19 @@
 			isa = PBXGroup;
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
-				7836E11217480E0D5A4A6FE7 /* libPods-StopMind.a */,
+				CCF3EBEF54E10BD7421F03D6 /* libPods-StopMind.a */,
 			);
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
-		3AD40586FDE92E1D1204F2FB /* ExpoModulesProviders */ = {
+		32E46ABBA1B938EB50A3F99D /* Pods */ = {
 			isa = PBXGroup;
 			children = (
-				5F6F260F5C63F425B71E76F8 /* StopMind */,
+				90999CD3420B3F44331BCE42 /* Pods-StopMind.debug.xcconfig */,
+				14464784F853A25C0BEB79F7 /* Pods-StopMind.release.xcconfig */,
 			);
-			name = ExpoModulesProviders;
-			sourceTree = "<group>";
-		};
-		5F6F260F5C63F425B71E76F8 /* StopMind */ = {
-			isa = PBXGroup;
-			children = (
-				F0C63776A3CAA81A85A2E483 /* ExpoModulesProvider.swift */,
-			);
-			name = StopMind;
+			name = Pods;
+			path = Pods;
 			sourceTree = "<group>";
 		};
 		832341AE1AAA6A7D00B99B32 /* Libraries */ = {
@@ -100,8 +94,8 @@
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
-				A93E643B81EC065705F234CC /* Pods */,
-				3AD40586FDE92E1D1204F2FB /* ExpoModulesProviders */,
+				32E46ABBA1B938EB50A3F99D /* Pods */,
+				AC4846540D8E51CA11A4FC5B /* ExpoModulesProviders */,
 			);
 			indentWidth = 2;
 			sourceTree = "<group>";
@@ -116,14 +110,20 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		A93E643B81EC065705F234CC /* Pods */ = {
+		8B0324547A20AFCE1C36EA67 /* StopMind */ = {
 			isa = PBXGroup;
 			children = (
-				A7FAD224162F7620061C34FB /* Pods-StopMind.debug.xcconfig */,
-				51BCCB0BBABA620ED6E5B0CB /* Pods-StopMind.release.xcconfig */,
+				F3B11647BCC8DDCF1EF38451 /* ExpoModulesProvider.swift */,
 			);
-			name = Pods;
-			path = Pods;
+			name = StopMind;
+			sourceTree = "<group>";
+		};
+		AC4846540D8E51CA11A4FC5B /* ExpoModulesProviders */ = {
+			isa = PBXGroup;
+			children = (
+				8B0324547A20AFCE1C36EA67 /* StopMind */,
+			);
+			name = ExpoModulesProviders;
 			sourceTree = "<group>";
 		};
 		BB2F792B24A3F905000567C9 /* Supporting */ = {
@@ -143,13 +143,13 @@
 			buildConfigurationList = 13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "StopMind" */;
 			buildPhases = (
 				08A4A3CD28434E44B6B9DE2E /* [CP] Check Pods Manifest.lock */,
-				C0A2BACD48F82F6A316153D0 /* [Expo] Configure project */,
+				BA99A610D3B9F16A093816AA /* [Expo] Configure project */,
 				13B07F871A680F5B00A75B9A /* Sources */,
 				13B07F8C1A680F5B00A75B9A /* Frameworks */,
 				13B07F8E1A680F5B00A75B9A /* Resources */,
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				800E24972A6A228C8D4807E9 /* [CP] Copy Pods Resources */,
-				E64B7B58FD3BE73F1AC54FB0 /* [CP] Embed Pods Frameworks */,
+				D2B8B5DB07E0B8EF9E4E67B3 /* [CP] Embed Pods Frameworks */,
 			);
 			buildRules = (
 			);
@@ -199,7 +199,7 @@
 				BB2F792D24A3F905000567C9 /* Expo.plist in Resources */,
 				13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */,
 				3E461D99554A48A4959DE609 /* SplashScreen.storyboard in Resources */,
-				28486E8A82A6FF1DBD2C924D /* PrivacyInfo.xcprivacy in Resources */,
+				A86696A28C1C438F979E6515 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,7 +277,7 @@
 			shellScript = "\"${PODS_ROOT}/Target Support Files/Pods-StopMind/Pods-StopMind-resources.sh\"\n";
 			showEnvVarsInLog = 0;
 		};
-		C0A2BACD48F82F6A316153D0 /* [Expo] Configure project */ = {
+		BA99A610D3B9F16A093816AA /* [Expo] Configure project */ = {
 			isa = PBXShellScriptBuildPhase;
 			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
@@ -301,7 +301,7 @@
 			shellPath = /bin/sh;
 			shellScript = "# This script configures Expo modules and generates the modules provider file.\nbash -l -c \"./Pods/Target\\ Support\\ Files/Pods-StopMind/expo-configure-project.sh\"\n";
 		};
-		E64B7B58FD3BE73F1AC54FB0 /* [CP] Embed Pods Frameworks */ = {
+		D2B8B5DB07E0B8EF9E4E67B3 /* [CP] Embed Pods Frameworks */ = {
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -348,7 +348,7 @@
 			files = (
 				F11748422D0307B40044C1D9 /* AppDelegate.swift in Sources */,
 				F11748442D0307B40044C1D9 /* SceneDelegate.swift in Sources */,
-				C65F8D61C63E47D5C1EFE192 /* ExpoModulesProvider.swift in Sources */,
+				31CB1A4A85A035F48953373A /* ExpoModulesProvider.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -357,7 +357,7 @@
 /* Begin XCBuildConfiguration section */
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = A7FAD224162F7620061C34FB /* Pods-StopMind.debug.xcconfig */;
+			baseConfigurationReference = 90999CD3420B3F44331BCE42 /* Pods-StopMind.debug.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
@@ -394,7 +394,7 @@
 		};
 		13B07F951A680F5B00A75B9A /* Release */ = {
 			isa = XCBuildConfiguration;
-			baseConfigurationReference = 51BCCB0BBABA620ED6E5B0CB /* Pods-StopMind.release.xcconfig */;
+			baseConfigurationReference = 14464784F853A25C0BEB79F7 /* Pods-StopMind.release.xcconfig */;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CLANG_ENABLE_MODULES = YES;
