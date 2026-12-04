@@ -3,7 +3,8 @@ import test from 'node:test';
 import { createApiApp } from '../app';
 import { encodeLogText, logAuditEvent } from '../security/logger';
 import { resetMemoryRateLimits } from '../security/rateLimit';
-import { clearMemoryCache } from '../services/cache';
+import { clearMemoryCache, WORD_CACHE_PREFIX } from '../services/cache';
+import { SYSTEM_INSTRUCTION } from '../services/gemini';
 
 const mockSecrets = async () => ({
   geminiApiKey: 'test-key-never-logged',
@@ -207,4 +208,15 @@ test('Módulo 9: 4W structured audit log sanitizes CR/LF, hashes IP/actor, exclu
   assert.equal(serialized.includes('MUST_BE_STRIPPED'), false);
   assert.equal(typeof record.integrity, 'string');
   assert.equal((record.integrity as string).length, 64);
+});
+
+test('Strict Spanish orthography: rejects misspellings (girafa, jirapa) and uses versioned cache prefix', () => {
+  assert.equal(WORD_CACHE_PREFIX, 'WORD_V2#');
+  assert.match(SYSTEM_INSTRUCTION, /EXIGE ortografía correcta/i);
+  assert.match(SYSTEM_INSTRUCTION, /girafa/i);
+  assert.match(SYSTEM_INSTRUCTION, /jirapa/i);
+  assert.equal(
+    SYSTEM_INSTRUCTION.includes('Acepta errores leves de ortografía'),
+    false
+  );
 });

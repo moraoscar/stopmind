@@ -77,34 +77,15 @@ export function damerauLevenshtein(a: string, b: string): number {
  * Determines whether two answers represent the SAME word (duplicate -> 50 pts)
  * vs. two distinct words (unique -> 100 pts).
  *
- * Intentionally strict to prevent false positives on distinct Spanish words, names,
- * and surnames that differ by 1-2 letters (e.g. "Frías" vs "Farías", "María" vs "Mario",
- * "Daniel" vs "Daniela", "Sofía" vs "Sonia", "Rojas" vs "Rosas", "Pérez" vs "Páez").
+ * Strictly compares normalized spelling (ignoring accents/tildes, capitalization,
+ * and extra whitespace) without phonetic or typo-based merging, so misspelled
+ * words (e.g. "Girafa", "Jirapa", "Manazna") are never conflated with valid ones.
  */
 export function areWordsSimilar(rawA: string, rawB: string): boolean {
   const a = normalizeWord(rawA);
   const b = normalizeWord(rawB);
   if (!a || !b) return false;
-  if (a === b) return true;
-
-  // Exact Spanish phonetic/orthographic twin (e.g. Gómez/Gomes, Jirafa/Girafa, Ballena/Bayena)
-  const pa = phoneticKey(a);
-  const pb = phoneticKey(b);
-  if (pa.length >= 2 && pa === pb) return true;
-
-  // Only allow a single adjacent-letter transposition typo on long words (>= 7 chars)
-  // e.g. "Manzana" vs "Manazna", "Colombia" vs "Colomiba"
-  if (a.length >= 7 && a.length === b.length) {
-    const dist = damerauLevenshtein(a, b);
-    if (
-      dist === 1 &&
-      a.split('').sort().join('') === b.split('').sort().join('')
-    ) {
-      return true;
-    }
-  }
-
-  return false;
+  return a === b;
 }
 
 export function startsWithLetter(rawWord: string, letter: string): boolean {

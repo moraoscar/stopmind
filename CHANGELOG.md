@@ -11,6 +11,12 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Detalle técnico (Mejorado)
+- **Ortografía estricta en validación de palabras (`apps/api/src/services/gemini.ts`, `apps/api/src/services/cache.ts`, `packages/shared/src/scoring.ts`)**:
+  - Se endureció la regla del juez de IA para exigir ortografía correcta en español y rechazar faltas ortográficas o errores tipográficos (p. ej. `"girafa"`, `"jirapa"`, `"mansana"`, `"baca"` en Animal, `"bayena"`), manteniendo la tolerancia a tildes/acentos, mayúsculas y `ñ`/`n` (p. ej. `"Maria"`/`"María"`, `"Peru"`/`"Perú"`, `"pina"`/`"piña"`).
+  - Se versionó el prefijo de caché en DynamoDB (`WORD#` → `WORD_V2#`) para invalidar automáticamente veredictos antiguos guardados con la regla permisiva sin necesidad de borrar la tabla.
+  - Se simplificó `areWordsSimilar` en `@stopmind/shared` para comparar únicamente ortografía normalizada exacta (sin agrupar equivalentes fonéticos ni transposiciones como `"Jirafa"`/`"Girafa"` o `"Manzana"`/`"Manazna"`).
+
 ---
 
 ## [1.2.2] - 2026-12-03

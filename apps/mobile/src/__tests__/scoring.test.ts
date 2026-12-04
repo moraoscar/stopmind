@@ -6,7 +6,7 @@ import {
   scoreRoundLocal,
 } from '@stopmind/shared';
 
-test('Distinct Spanish surnames, names, and words are NEVER marked as duplicates', () => {
+test('Distinct Spanish words and spelling variants/misspellings are NEVER conflated as duplicates', () => {
   const distinctPairs: [string, string][] = [
     ['Frías', 'Farías'],
     ['Frias', 'Farias'],
@@ -23,6 +23,14 @@ test('Distinct Spanish surnames, names, and words are NEVER marked as duplicates
     ['Pato', 'Gato'],
     ['Cabra', 'Cobra'],
     ['Castro', 'Castor'],
+    ['Jirafa', 'Girafa'],
+    ['Jirafa', 'Jirapa'],
+    ['Ballena', 'Bayena'],
+    ['Zanahoria', 'Sanaoria'],
+    ['Vaca', 'Baca'],
+    ['Helado', 'Elado'],
+    ['Manzana', 'Manazna'],
+    ['Colombia', 'Colomiba'],
   ];
 
   for (const [a, b] of distinctPairs) {
@@ -34,20 +42,15 @@ test('Distinct Spanish surnames, names, and words are NEVER marked as duplicates
   }
 });
 
-test('True duplicates, accents, phonetic twins, and long-word transpositions ARE marked as duplicates', () => {
+test('True duplicates differing only in accents, case, or extra spaces ARE marked as duplicates', () => {
   const duplicatePairs: [string, string][] = [
     ['Frías', 'Frias'],
     ['Farías', 'farias'],
     ['México', 'Mexico'],
-    ['Gómez', 'Gomes'],
-    ['Sánchez', 'Sanches'],
-    ['Jirafa', 'Girafa'],
-    ['Ballena', 'Bayena'],
-    ['Zanahoria', 'Sanaoria'],
-    ['Vaca', 'Baca'],
-    ['Helado', 'Elado'],
-    ['Manzana', 'Manazna'],
-    ['Colombia', 'Colomiba'],
+    ['Gómez', 'Gomez'],
+    ['Sánchez', 'sanchez'],
+    ['Jirafa', '  jirafa '],
+    ['Piña', 'pina'],
   ];
 
   for (const [a, b] of duplicatePairs) {

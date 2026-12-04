@@ -11,6 +11,8 @@ export interface CachedVerdict {
 
 const CACHE_TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 const MAX_MEMORY_ENTRIES = 5000; // Guard against unbounded RAM growth (Módulo 9.3)
+// Versioned prefix so strict-spelling rule updates bypass legacy permissive verdicts
+export const WORD_CACHE_PREFIX = 'WORD_V2#';
 
 const dynamo = new DynamoDBClient({});
 const memoryCache = new Map<string, CachedVerdict>();
@@ -40,7 +42,9 @@ export async function getCachedVerdicts(
       new BatchGetItemCommand({
         RequestItems: {
           [tableName]: {
-            Keys: missing.slice(0, 25).map((k) => ({ pk: { S: `WORD#${k}` } })),
+            Keys: missing
+              .slice(0, 25)
+              .map((k) => ({ pk: { S: `${WORD_CACHE_PREFIX}${k}` } })),
           },
         },
       })
@@ -48,8 +52,8 @@ export async function getCachedVerdicts(
     const rows = res.Responses?.[tableName] ?? [];
     for (const row of rows) {
       const rawPk = row.pk?.S;
-      if (!rawPk || !rawPk.startsWith('WORD#')) continue;
-      const key = rawPk.slice(5);
+      if (!rawPk || !rawPk.startsWith(WORD_CACHE_PREFIX)) continue;
+      const key = rawPk.slice(WORD_CACHE_PREFIX.length);
       const verdict: CachedVerdict = {
         valid: Boolean(row.valid?.BOOL),
         reason: row.reason?.S ?? '',
@@ -81,7 +85,7 @@ export async function putCachedVerdicts(
             new PutItemCommand({
               TableName: tableName,
               Item: {
-                pk: { S: `WORD#${key}` },
+                pk: { S: `${WORD_CACHE_PREFIX}${key}` },
                 valid: { BOOL: verdict.valid },
                 reason: { S: verdict.reason },
                 ttl: { N: String(ttl) },
