@@ -297,3 +297,252 @@ test('broadcasts valid leaderboard reactions in results/finished and blocks inva
   );
   assert.equal(broadcasts.length, countAfterValid);
 });
+
+test('word debate voting zeroes all players with the rejected word, fetches AI definition once, and respects ties', async () => {
+  const { transport, broadcasts } = createMockTransport();
+  let defineCalls = 0;
+  transport.validateWords = async (items) => ({
+    verdicts: new Map(items.map((it) => [it.key, { valid: true }])),
+    usedAi: true,
+  });
+  transport.defineWord = async ({ word }) => {
+    defineCalls += 1;
+    return {
+      exists: false,
+      definition: `"${word}" no corresponde a un animal reconocido en español.`,
+    };
+  };
+
+  const engine = new OnlineRoomEngine('DBT1', transport);
+
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'create_room',
+      playerName: 'Oscar',
+      config: {
+        categories: ['Animal', 'Fruta'],
+        allowedLetters: ['M'],
+        timeLimitSeconds: 60,
+        totalRounds: 2,
+        validateLetter: true,
+        aiValidation: true,
+      },
+    })
+  );
+  engine.handleMessage(
+    'p2',
+    JSON.stringify({ type: 'join_room', roomCode: 'DBT1', playerName: 'Sofía' })
+  );
+  engine.handleMessage(
+    'p3',
+    JSON.stringify({ type: 'join_room', roomCode: 'DBT1', playerName: 'Mateo' })
+  );
+  engine.handleMessage(
+    'p4',
+    JSON.stringify({ type: 'join_room', roomCode: 'DBT1', playerName: 'Camila' })
+  );
+
+  engine.handleMessage('host_1', JSON.stringify({ type: 'start_game' }));
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'press_stop',
+      answers: { Animal: 'Mono', Fruta: 'Mango' },
+      hintsUsed: 0,
+    })
+  );
+  engine.handleMessage(
+    'p2',
+    JSON.stringify({
+      type: 'submit_answers',
+      answers: { Animal: 'Marmotix', Fruta: 'Manzana' },
+      hintsUsed: 0,
+    })
+  );
+  engine.handleMessage(
+    'p3',
+    JSON.stringify({
+      type: 'submit_answers',
+      answers: { Animal: 'marmotix', Fruta: 'Melón' },
+      hintsUsed: 0,
+    })
+  );
+  engine.handleMessage(
+    'p4',
+    JSON.stringify({
+      type: 'submit_answers',
+      answers: { Animal: 'Morsa', Fruta: 'Mora' },
+      hintsUsed: 0,
+    })
+  );
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Host challenges p2's "Marmotix" (which p3 also wrote!)
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'start_debate',
+      category: 'Animal',
+      targetPlayerId: 'p2',
+    })
+  );
+
+  const startedDebate = broadcasts
+    .filter((b) => b.type === 'debate_state')
+    .at(-1)?.debate as {
+    id: string;
+    canUseAiDefinition: boolean;
+    affectedPlayerIds: string[];
+    eligibleVoterIds: string[];
+    status: string;
+  };
+  assert.ok(startedDebate, 'Expected debate_state broadcast');
+  assert.equal(startedDebate.status, 'voting');
+  assert.equal(startedDebate.canUseAiDefinition, true);
+  assert.deepEqual(startedDebate.affectedPlayerIds.sort(), ['p2', 'p3']);
+  // Challenged/affected players (p2 and p3) MUST NOT be allowed to vote
+  assert.deepEqual(startedDebate.eligibleVoterIds.sort(), ['host_1', 'p4']);
+
+  // Two players request definition -> API called ONLY ONCE for the room
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'request_debate_definition',
+      debateId: startedDebate.id,
+    })
+  );
+  engine.handleMessage(
+    'p3',
+    JSON.stringify({
+      type: 'request_debate_definition',
+      debateId: startedDebate.id,
+    })
+  );
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(defineCalls, 1);
+
+  const withDef = broadcasts
+    .filter((b) => b.type === 'debate_state')
+    .at(-1)?.debate as { definition: string | null };
+  assert.match(withDef.definition ?? '', /Marmotix/);
+
+  // Votes from challenged players (p2, p3) MUST be ignored by the engine
+  const countBeforeBlockedVotes = broadcasts.length;
+  engine.handleMessage(
+    'p2',
+    JSON.stringify({
+      type: 'cast_debate_vote',
+      debateId: startedDebate.id,
+      vote: 'valid',
+    })
+  );
+  engine.handleMessage(
+    'p3',
+    JSON.stringify({
+      type: 'cast_debate_vote',
+      debateId: startedDebate.id,
+      vote: 'valid',
+    })
+  );
+  assert.equal(broadcasts.length, countBeforeBlockedVotes);
+
+  // Eligible voters (host_1 & p4) vote invalid -> rejected! Both p2 and p3 lose their 50 pts in Animal
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'cast_debate_vote',
+      debateId: startedDebate.id,
+      vote: 'invalid',
+    })
+  );
+  engine.handleMessage(
+    'p4',
+    JSON.stringify({
+      type: 'cast_debate_vote',
+      debateId: startedDebate.id,
+      vote: 'invalid',
+    })
+  );
+
+  const resolvedDebate = broadcasts
+    .filter((b) => b.type === 'debate_state')
+    .at(-1)?.debate as { status: string };
+  assert.equal(resolvedDebate.status, 'rejected');
+
+  const updatedResults = broadcasts
+    .filter((b) => b.type === 'round_results')
+    .at(-1)?.results as {
+    roundScores: Record<string, number>;
+    leaderboard: { playerId: string; totalScore: number; rank: number }[];
+  };
+  // host_1: 200, p2: 100 (Manzana only), p3: 100 (Melón only)
+  assert.equal(updatedResults.roundScores.host_1, 200);
+  assert.equal(updatedResults.roundScores.p2, 100);
+  assert.equal(updatedResults.roundScores.p3, 100);
+  const byId = Object.fromEntries(
+    updatedResults.leaderboard.map((e) => [e.playerId, e])
+  );
+  assert.equal(byId.host_1.totalScore, 200);
+  assert.equal(byId.p2.totalScore, 100);
+  assert.equal(byId.p3.totalScore, 100);
+
+  // Challenging the same already-debated word again in the same round is ignored
+  const beforeRechallenge = broadcasts.length;
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'start_debate',
+      category: 'Animal',
+      targetPlayerId: 'p2',
+    })
+  );
+  assert.equal(broadcasts.length, beforeRechallenge);
+});
+
+test('start_debate is ignored when debateEnabled is false in room config', async () => {
+  const { transport, broadcasts } = createMockTransport();
+  const engine = new OnlineRoomEngine('NODB', transport);
+
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'create_room',
+      playerName: 'Oscar',
+      config: {
+        categories: ['Animal'],
+        allowedLetters: ['M'],
+        timeLimitSeconds: 60,
+        totalRounds: 1,
+        validateLetter: true,
+        aiValidation: false,
+        debateEnabled: false,
+      },
+    })
+  );
+  engine.handleMessage(
+    'p2',
+    JSON.stringify({ type: 'join_room', roomCode: 'NODB', playerName: 'Sofía' })
+  );
+  engine.handleMessage('host_1', JSON.stringify({ type: 'start_game' }));
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({ type: 'press_stop', answers: { Animal: 'Mono' }, hintsUsed: 0 })
+  );
+  engine.handleMessage(
+    'p2',
+    JSON.stringify({ type: 'submit_answers', answers: { Animal: 'Marmotix' }, hintsUsed: 0 })
+  );
+  await new Promise((r) => setTimeout(r, 15));
+
+  const beforeDebate = broadcasts.length;
+  engine.handleMessage(
+    'host_1',
+    JSON.stringify({
+      type: 'start_debate',
+      category: 'Animal',
+      targetPlayerId: 'p2',
+    })
+  );
+  assert.equal(broadcasts.length, beforeDebate);
+});

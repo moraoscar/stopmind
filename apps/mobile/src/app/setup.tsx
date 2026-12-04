@@ -516,6 +516,26 @@ export default function SetupScreen() {
                 thumbColor="#FFFFFF"
               />
             </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextWrap}>
+                <Text style={styles.switchTitle}>
+                  Permitir debatir palabras
+                </Text>
+                <Text style={styles.switchDesc}>
+                  En resultados multijugador, permite poner a votación palabras
+                  de otros jugadores para validarlas o pasarlas a 0 puntos.
+                </Text>
+              </View>
+              <Switch
+                value={config.debateEnabled !== false}
+                onValueChange={(val) => updateConfig({ debateEnabled: val })}
+                trackColor={{ false: COLORS.border, true: COLORS.indigo }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
           </View>
 
           {/* 3.5 Hint Button & Penalty Settings */}

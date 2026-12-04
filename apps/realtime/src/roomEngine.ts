@@ -1,22 +1,29 @@
 import {
+  ApiDefineWordResponse,
   ApiValidateRoundResponse,
+  applyDebateRejectionToResults,
+  areWordsSimilar,
   buildRankedLeaderboard,
   collectWordsForAiValidation,
   DEFAULT_CONFIG,
   GameConfig,
+  isDebateVoteChoice,
   isReactionId,
   LetterDeck,
   makeValidationKey,
   PlayerReactionEvent,
+  resolveDebateOutcome,
   RoomPhase,
   RoomSnapshot,
   RoundResults,
   sanitizeConfig,
   scoreRoundLocal,
+  WordDebateState,
 } from '@stopmind/shared';
 
 export const MAX_PLAYERS_PER_ROOM = 16;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
+export const DEBATE_DURATION_MS = 45_000;
 const ROOM_CODE_REGEX = /^[A-Z0-9]{4,6}$/;
 const AVATAR_ID_REGEX = /^[a-z0-9_]{2,24}$/;
 
@@ -50,14 +57,22 @@ export function sanitizePlayerName(raw: unknown, fallback = 'Jugador'): string {
 export interface RoomTransport {
   sendTo(clientId: string, payload: Record<string, unknown>): void;
   broadcast(payload: Record<string, unknown>): void;
-  scheduleTimer(key: 'round' | 'finalize', delayMs: number, fn: () => void): void;
-  clearTimer(key: 'round' | 'finalize'): void;
+  scheduleTimer(
+    key: 'round' | 'finalize' | 'debate',
+    delayMs: number,
+    fn: () => void
+  ): void;
+  clearTimer(key: 'round' | 'finalize' | 'debate'): void;
   validateWords?: (
     items: { key: string; category: string; word: string; letter: string }[]
   ) => Promise<{
     verdicts: Map<string, { valid: boolean; reason?: string }>;
     usedAi: boolean;
   }>;
+  defineWord?: (params: {
+    category: string;
+    word: string;
+  }) => Promise<{ definition: string; exists: boolean } | null>;
 }
 
 interface InternalPlayer {
@@ -98,6 +113,8 @@ export class OnlineRoomEngine {
   private stoppedByName: string | null = null;
   private stoppedByPlayerId: string | null = null;
   private lastRoundResults: RoundResults | null = null;
+  private activeDebate: WordDebateState | null = null;
+  private debatedKeys = new Set<string>();
 
   constructor(roomCode: string, transport: RoomTransport) {
     this.roomCode = roomCode.trim().toUpperCase();
@@ -162,6 +179,15 @@ export class OnlineRoomEngine {
       case 'send_reaction':
         this.handleSendReaction(clientId, msg);
         break;
+      case 'start_debate':
+        this.handleStartDebate(clientId, msg);
+        break;
+      case 'cast_debate_vote':
+        this.handleCastDebateVote(clientId, msg);
+        break;
+      case 'request_debate_definition':
+        void this.handleRequestDebateDefinition(clientId, msg);
+        break;
       case 'leave_room':
         this.handleDisconnect(clientId);
         break;
@@ -187,6 +213,23 @@ export class OnlineRoomEngine {
 
     this.emitRoomState();
 
+    if (this.activeDebate && this.activeDebate.status === 'voting') {
+      this.activeDebate.eligibleVoterIds =
+        this.activeDebate.eligibleVoterIds.filter((id) => id !== clientId);
+      delete this.activeDebate.votes[clientId];
+      if (this.activeDebate.eligibleVoterIds.length === 0) {
+        this.clearActiveDebate(true);
+      } else if (
+        this.activeDebate.eligibleVoterIds.every((id) =>
+          Boolean(this.activeDebate?.votes[id])
+        )
+      ) {
+        this.resolveActiveDebate();
+      } else {
+        this.emitDebateState();
+      }
+    }
+
     if (
       this.phase === 'scoring' &&
       !this.finalizing &&
@@ -199,6 +242,7 @@ export class OnlineRoomEngine {
   private resetRoom(): void {
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
+    this.transport.clearTimer('debate');
     this.created = false;
     this.hostId = null;
     this.phase = 'lobby';
@@ -214,6 +258,8 @@ export class OnlineRoomEngine {
     this.stoppedByName = null;
     this.stoppedByPlayerId = null;
     this.lastRoundResults = null;
+    this.activeDebate = null;
+    this.debatedKeys.clear();
     this.lastReactionAt.clear();
   }
 
@@ -347,6 +393,7 @@ export class OnlineRoomEngine {
 
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
+    this.clearActiveDebate(true);
     this.phase = 'finished';
     this.roundEndsAt = null;
     this.stopTriggered = true;
@@ -399,6 +446,8 @@ export class OnlineRoomEngine {
     if (clientId !== this.hostId) return;
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
+    this.clearActiveDebate(true);
+    this.debatedKeys.clear();
     this.phase = 'lobby';
     this.currentRound = 0;
     this.currentLetter = '';
@@ -441,9 +490,237 @@ export class OnlineRoomEngine {
     });
   }
 
+  private handleStartDebate(
+    clientId: string,
+    msg: Record<string, unknown>
+  ): void {
+    if (this.config.debateEnabled === false) return;
+    if (this.phase !== 'results' && this.phase !== 'finished') return;
+    if (!this.lastRoundResults || this.players.size < 2) return;
+    if (this.activeDebate && this.activeDebate.status === 'voting') return;
+
+    const initiator = this.players.get(clientId);
+    if (!initiator) return;
+
+    const category =
+      typeof msg.category === 'string' ? msg.category.trim().slice(0, 48) : '';
+    const targetPlayerId =
+      typeof msg.targetPlayerId === 'string'
+        ? msg.targetPlayerId.trim().slice(0, 64)
+        : '';
+    if (!category || !targetPlayerId || targetPlayerId === clientId) return;
+
+    const catRes = this.lastRoundResults.categoryResults.find(
+      (c) => c.category === category
+    );
+    if (!catRes) return;
+
+    const targetEntry = catRes.entries.find(
+      (e) => e.playerId === targetPlayerId
+    );
+    if (!targetEntry || targetEntry.points <= 0 || !targetEntry.word.trim()) {
+      return;
+    }
+
+    const debateKey = makeValidationKey(category, targetEntry.word);
+    if (this.debatedKeys.has(debateKey)) return;
+
+    const affectedEntries = catRes.entries.filter(
+      (e) => e.points > 0 && areWordsSimilar(e.word, targetEntry.word)
+    );
+    const affectedPlayerIds = affectedEntries.map((e) => e.playerId);
+    const affectedPlayerNames = affectedEntries.map((e) => e.playerName);
+    const affectedSet = new Set(affectedPlayerIds);
+    const nonAffectedVoters = [...this.players.keys()].filter(
+      (id) => !affectedSet.has(id)
+    );
+    const eligibleVoterIds =
+      nonAffectedVoters.length > 0
+        ? nonAffectedVoters
+        : [...this.players.keys()].filter((id) => id !== targetEntry.playerId);
+    if (eligibleVoterIds.length === 0) return;
+
+    const now = Date.now();
+    const canUseAiDefinition = Boolean(
+      this.config.aiValidation && this.transport.defineWord
+    );
+
+    this.activeDebate = {
+      id: `dbt_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      roundNumber: this.lastRoundResults.roundNumber,
+      category,
+      word: targetEntry.word,
+      letter: this.lastRoundResults.letter,
+      targetPlayerId: targetEntry.playerId,
+      targetPlayerName: targetEntry.playerName,
+      affectedPlayerIds,
+      affectedPlayerNames,
+      initiatedByPlayerId: initiator.id,
+      initiatedByName: initiator.name,
+      eligibleVoterIds,
+      votes: {},
+      status: 'voting',
+      startedAt: now,
+      endsAt: now + DEBATE_DURATION_MS,
+      serverNow: now,
+      canUseAiDefinition,
+      definitionLoading: false,
+      definition: null,
+      definitionError: null,
+    };
+
+    this.emitDebateState();
+    this.transport.scheduleTimer('debate', DEBATE_DURATION_MS, () => {
+      this.resolveActiveDebate();
+    });
+  }
+
+  private handleCastDebateVote(
+    clientId: string,
+    msg: Record<string, unknown>
+  ): void {
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+    if (typeof msg.debateId !== 'string' || msg.debateId !== this.activeDebate.id) {
+      return;
+    }
+    if (!isDebateVoteChoice(msg.vote)) return;
+    if (!this.activeDebate.eligibleVoterIds.includes(clientId)) return;
+    if (this.activeDebate.votes[clientId]) return;
+
+    this.activeDebate.votes[clientId] = msg.vote;
+
+    const allVoted = this.activeDebate.eligibleVoterIds.every((id) =>
+      Boolean(this.activeDebate?.votes[id])
+    );
+    if (allVoted) {
+      this.resolveActiveDebate();
+    } else {
+      this.emitDebateState();
+    }
+  }
+
+  private async handleRequestDebateDefinition(
+    clientId: string,
+    msg: Record<string, unknown>
+  ): Promise<void> {
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+    if (!this.players.has(clientId)) return;
+    if (typeof msg.debateId !== 'string' || msg.debateId !== this.activeDebate.id) {
+      return;
+    }
+    if (!this.activeDebate.canUseAiDefinition || !this.transport.defineWord) {
+      return;
+    }
+    if (this.activeDebate.definitionLoading || this.activeDebate.definition) {
+      return;
+    }
+
+    const debateId = this.activeDebate.id;
+    const { category, word } = this.activeDebate;
+    this.activeDebate.definitionLoading = true;
+    this.activeDebate.definitionError = null;
+    this.emitDebateState();
+
+    try {
+      const res = await this.transport.defineWord({ category, word });
+      if (!this.activeDebate || this.activeDebate.id !== debateId) return;
+      this.activeDebate.definitionLoading = false;
+      if (res && res.definition) {
+        this.activeDebate.definition = res.definition;
+        this.activeDebate.definitionError = null;
+      } else {
+        this.activeDebate.definitionError =
+          'No se pudo obtener la definición en este momento.';
+      }
+      this.emitDebateState();
+    } catch {
+      if (!this.activeDebate || this.activeDebate.id !== debateId) return;
+      this.activeDebate.definitionLoading = false;
+      this.activeDebate.definitionError =
+        'No se pudo obtener la definición en este momento.';
+      this.emitDebateState();
+    }
+  }
+
+  private resolveActiveDebate(): void {
+    this.transport.clearTimer('debate');
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+
+    const outcome = resolveDebateOutcome(this.activeDebate.votes);
+    this.activeDebate.status = outcome;
+    const debateKey = makeValidationKey(
+      this.activeDebate.category,
+      this.activeDebate.word
+    );
+    this.debatedKeys.add(debateKey);
+
+    if (this.lastRoundResults) {
+      if (outcome === 'rejected') {
+        const { updatedResults, scoreDeltas } = applyDebateRejectionToResults({
+          results: this.lastRoundResults,
+          category: this.activeDebate.category,
+          word: this.activeDebate.word,
+        });
+        for (const [pid, delta] of Object.entries(scoreDeltas)) {
+          const p = this.players.get(pid);
+          if (p && delta !== 0) {
+            p.totalScore = Math.max(0, p.totalScore + delta);
+          }
+        }
+        this.lastRoundResults = updatedResults;
+        this.emitRoomState();
+        this.transport.broadcast({
+          type: 'round_results',
+          results: updatedResults,
+        });
+      } else {
+        const updatedResults: RoundResults = {
+          ...this.lastRoundResults,
+          debatedOutcomes: {
+            ...(this.lastRoundResults.debatedOutcomes ?? {}),
+            [debateKey]: 'approved',
+          },
+        };
+        this.lastRoundResults = updatedResults;
+        this.transport.broadcast({
+          type: 'round_results',
+          results: updatedResults,
+        });
+      }
+    }
+
+    this.emitDebateState();
+  }
+
+  private clearActiveDebate(broadcastNull: boolean): void {
+    this.transport.clearTimer('debate');
+    const hadDebate = this.activeDebate !== null;
+    this.activeDebate = null;
+    if (broadcastNull && hadDebate) {
+      this.transport.broadcast({ type: 'debate_state', debate: null });
+    }
+  }
+
+  private emitDebateState(): void {
+    if (!this.activeDebate) {
+      this.transport.broadcast({ type: 'debate_state', debate: null });
+      return;
+    }
+    this.transport.broadcast({
+      type: 'debate_state',
+      debate: {
+        ...this.activeDebate,
+        votes: { ...this.activeDebate.votes },
+        serverNow: Date.now(),
+      },
+    });
+  }
+
   private startRound(): void {
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
+    this.clearActiveDebate(true);
+    this.debatedKeys.clear();
 
     this.currentRound += 1;
     this.currentLetter = this.letterDeck.draw(this.config.allowedLetters);
@@ -797,5 +1074,44 @@ export async function validateRoundViaAwsApi(params: {
   } catch {
     clearTimeout(timer);
     return { verdicts, usedAi: false };
+  }
+}
+
+export async function defineWordViaAwsApi(params: {
+  apiBaseUrl: string;
+  category: string;
+  word: string;
+  timeoutMs?: number;
+}): Promise<{ definition: string; exists: boolean } | null> {
+  const { apiBaseUrl, category, word, timeoutMs = 6000 } = params;
+  const base = apiBaseUrl.trim().replace(/\/+$/, '');
+  if (!base) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const res = await fetch(`${base}/v1/define-word`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': 'sm_cf_realtime',
+      },
+      body: JSON.stringify({ category, word }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as ApiDefineWordResponse;
+    if (typeof data.definition === 'string' && data.definition.trim()) {
+      return {
+        definition: data.definition.trim().slice(0, 240),
+        exists: Boolean(data.exists),
+      };
+    }
+    return null;
+  } catch {
+    clearTimeout(timer);
+    return null;
   }
 }

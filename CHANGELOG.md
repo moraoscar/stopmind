@@ -11,6 +11,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Detalle técnico (Agregado)
+- **Debate / votación de palabras en resultados (`DebateModal.tsx`, `setup.tsx`, `results.tsx`, `GameContext.tsx`, `EmbeddedHostEngine.ts`, `roomEngine.ts`, `scoring.ts`, `POST /v1/define-word`)**:
+  - Nueva opción en la configuración previa del juego (**Permitir debatir palabras**, activa por defecto) para habilitar o deshabilitar los debates en la sala.
+  - En la pantalla de resultados multijugador (**Wi-Fi local** y **Modo Online**), cualquier jugador puede pulsar **Debatir** sobre una palabra válida escrita por otro jugador.
+  - Se abre un modal con fondo desenfocado (`BlurView`) para toda la sala donde votan los demás jugadores (excluyendo al jugador debatido y a quienes escribieron esa misma palabra) con conteo en vivo y temporizador de 45 s (el empate mantiene la validez; mayoría de "No es válida" la anula).
+  - Si la **Revisión IA** está activa, el modal muestra el botón **Ayuda: buscar definición (IA)** (`POST /v1/define-word` con caché en DynamoDB `DEF_V1#`), ejecutando una sola consulta compartida para toda la sala.
+  - Cuando una palabra es rechazada, pasa automáticamente a **0 puntos** para el jugador debatido **y para cualquier otro jugador que haya escrito la misma palabra**, recalculando puntajes y posiciones en la tabla al instante.
+
 ### Detalle técnico (Mejorado)
 - **Ortografía estricta en validación de palabras (`apps/api/src/services/gemini.ts`, `apps/api/src/services/cache.ts`, `packages/shared/src/scoring.ts`)**:
   - Se endureció la regla del juez de IA para exigir ortografía correcta en español y rechazar faltas ortográficas o errores tipográficos (p. ej. `"girafa"`, `"jirapa"`, `"mansana"`, `"baca"` en Animal, `"bayena"`), manteniendo la tolerancia a tildes/acentos, mayúsculas y `ñ`/`n` (p. ej. `"Maria"`/`"María"`, `"Peru"`/`"Perú"`, `"pina"`/`"piña"`).

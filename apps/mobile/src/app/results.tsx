@@ -9,8 +9,10 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { makeValidationKey } from '@stopmind/shared';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ConfettiCelebration } from '../components/ConfettiCelebration';
+import { DebateModal } from '../components/DebateModal';
 import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
 import {
   AnimatedRankOrReactionBadge,
@@ -61,6 +63,8 @@ function getReasonLabel(
 
 export default function ResultsScreen() {
   const {
+    room,
+    config,
     roundResults,
     playerId,
     isHost,
@@ -68,7 +72,12 @@ export default function ResultsScreen() {
     vibrationEnabled,
     activeReactions,
     recentReactions,
+    activeDebate,
     sendReaction,
+    startDebate,
+    castDebateVote,
+    requestDebateDefinition,
+    dismissDebate,
     nextRound,
     finishGame,
     playAgain,
@@ -116,6 +125,9 @@ export default function ResultsScreen() {
   const myRoundScore = myLeaderboardEntry?.roundScore ?? 0;
   const myTotalScore = myLeaderboardEntry?.totalScore ?? 0;
   const isMultiplayer = roundResults.leaderboard.length > 1;
+  const isDebateVoting = activeDebate?.status === 'voting';
+  const debateEnabled =
+    (room?.config.debateEnabled ?? config.debateEnabled) !== false;
 
   // Compute Standard Competition Ranking counts so ties and skipped ranks display accurately
   const rankCounts = new Map<number, number>();
@@ -459,34 +471,85 @@ export default function ResultsScreen() {
                     <View style={styles.othersList}>
                       {catRes.entries
                         .filter((e) => e.playerId !== playerId)
-                        .map((other) => (
-                          <View key={other.playerId} style={styles.otherRow}>
-                            <Text style={styles.otherName}>
-                              {other.playerName}:
-                            </Text>
-                            <Text
-                              style={[
-                                styles.otherWord,
-                                !other.word && styles.emptyWordText,
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {other.word || '—'}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.otherPts,
-                                other.points === 100
-                                  ? styles.pts100Text
-                                  : other.points === 50
-                                    ? styles.pts50Text
-                                    : styles.pts0Text,
-                              ]}
-                            >
-                              +{other.points}
-                            </Text>
-                          </View>
-                        ))}
+                        .map((other) => {
+                          const debateKey = other.word.trim()
+                            ? makeValidationKey(catRes.category, other.word)
+                            : '';
+                          const debateOutcome = debateKey
+                            ? roundResults.debatedOutcomes?.[debateKey]
+                            : undefined;
+                          const canDebate =
+                            debateEnabled &&
+                            other.points > 0 &&
+                            Boolean(other.word.trim()) &&
+                            !debateOutcome &&
+                            !isDebateVoting;
+
+                          return (
+                            <View key={other.playerId} style={styles.otherRow}>
+                              <Text style={styles.otherName}>
+                                {other.playerName}:
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.otherWord,
+                                  !other.word && styles.emptyWordText,
+                                  other.reason === 'invalid' &&
+                                    styles.invalidWordText,
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {other.word || '—'}
+                              </Text>
+
+                              {canDebate && (
+                                <Pressable
+                                  onPress={() =>
+                                    startDebate(catRes.category, other.playerId)
+                                  }
+                                  style={({ pressed }) => [
+                                    styles.debateBtn,
+                                    pressed && styles.debateBtnPressed,
+                                  ]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Debatir ${other.word} de ${other.playerName} en ${catRes.category}`}
+                                >
+                                  <Ionicons
+                                    name="scale-outline"
+                                    size={12}
+                                    color={COLORS.amberDark}
+                                  />
+                                  <Text style={styles.debateBtnText}>
+                                    Debatir
+                                  </Text>
+                                </Pressable>
+                              )}
+
+                              {debateOutcome === 'approved' && (
+                                <View style={styles.debatedOkPill}>
+                                  <Text style={styles.debatedOkText}>
+                                    ✓ Validada
+                                  </Text>
+                                </View>
+                              )}
+
+                              <Text
+                                style={[
+                                  styles.otherPts,
+                                  other.points === 100
+                                    ? styles.pts100Text
+                                    : other.points === 50
+                                      ? styles.pts50Text
+                                      : other.reason === 'invalid'
+                                        ? styles.ptsInvalidText
+                                        : styles.pts0Text,
+                                ]}
+                              >
+                                +{other.points}
+                              </Text>
+                            </View>
+                          );
+                        })}
                     </View>
                   )}
                 </View>
@@ -513,9 +576,11 @@ export default function ResultsScreen() {
               <View style={styles.betweenRoundsActions}>
                 <Pressable
                   onPress={nextRound}
+                  disabled={isDebateVoting}
                   style={({ pressed }) => [
                     styles.primaryBtn,
                     pressed && styles.primaryBtnPressed,
+                    isDebateVoting && styles.primaryBtnDisabled,
                   ]}
                 >
                   <Text style={styles.primaryBtnText}>
@@ -651,6 +716,16 @@ export default function ResultsScreen() {
         active={celebrateFirstPlace}
         triggerKey={celebrationKey}
         intensity={roundResults.isFinalRound ? 'final' : 'round'}
+      />
+
+      {/* Blurred live word-debate voting modal */}
+      <DebateModal
+        debate={activeDebate}
+        currentPlayerId={playerId}
+        players={roundResults.leaderboard}
+        onCastVote={castDebateVote}
+        onRequestDefinition={requestDebateDefinition}
+        onDismiss={dismissDebate}
       />
     </SafeAreaView>
   );
@@ -1009,6 +1084,37 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.sm,
     fontWeight: FONT_WEIGHTS.extrabold,
   },
+  debateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: COLORS.amberSoft,
+    borderWidth: 1,
+    borderColor: COLORS.amberBorder,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.sm,
+    paddingVertical: 3,
+  },
+  debateBtnPressed: {
+    opacity: 0.75,
+    transform: [{ scale: 0.95 }],
+  },
+  debateBtnText: {
+    fontSize: FONT_SIZES.xxs + 1,
+    fontWeight: FONT_WEIGHTS.extrabold,
+    color: COLORS.amberDark,
+  },
+  debatedOkPill: {
+    backgroundColor: COLORS.emeraldSoft,
+    borderRadius: RADII.pill,
+    paddingHorizontal: SPACING.xs + 1,
+    paddingVertical: 2,
+  },
+  debatedOkText: {
+    fontSize: FONT_SIZES.xxs,
+    fontWeight: FONT_WEIGHTS.extrabold,
+    color: COLORS.emeraldDark,
+  },
   footer: {
     paddingHorizontal: SPACING.xl,
     paddingTop: SPACING.md,
@@ -1081,6 +1187,9 @@ const styles = StyleSheet.create({
   },
   primaryBtnPressed: {
     backgroundColor: COLORS.indigoDark,
+  },
+  primaryBtnDisabled: {
+    opacity: 0.45,
   },
   primaryBtnText: {
     color: COLORS.white,

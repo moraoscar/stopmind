@@ -11,6 +11,7 @@ import { router } from 'expo-router';
 import {
   collectWordsForAiValidation,
   ConnectionStatus,
+  DebateVoteChoice,
   DEFAULT_CONFIG,
   DEFAULT_SERVER_PORT,
   GameConfig,
@@ -20,6 +21,7 @@ import {
   RoomSnapshot,
   RoundResults,
   scoreRoundLocal,
+  WordDebateState,
 } from '@stopmind/shared';
 import { isEmbeddedLanServerAvailable } from '../../modules/lan-server';
 import {
@@ -58,6 +60,7 @@ import {
 } from '../utils/playerStorage';
 import {
   isAllowedRealtimeWsUrl,
+  isValidDebateState,
   isValidReactionEvent,
   isValidRoomSnapshot,
   isValidRoundResults,
@@ -114,6 +117,7 @@ interface GameContextValue {
   roundResults: RoundResults | null;
   activeReactions: Record<string, PlayerReactionEvent>;
   recentReactions: PlayerReactionEvent[];
+  activeDebate: WordDebateState | null;
 
   createLanRoom: (overrideUrl?: string) => Promise<boolean>;
   createOnlineRoom: () => Promise<boolean>;
@@ -138,6 +142,10 @@ interface GameContextValue {
   triggerLocalTimeout: () => void;
   nextRound: () => void;
   sendReaction: (reactionId: ReactionId) => void;
+  startDebate: (category: string, targetPlayerId: string) => void;
+  castDebateVote: (debateId: string, vote: DebateVoteChoice) => void;
+  requestDebateDefinition: (debateId: string) => void;
+  dismissDebate: () => void;
   finishGame: () => void;
   playAgain: () => void;
   leaveGame: () => void;
@@ -190,6 +198,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [recentReactions, setRecentReactions] = useState<PlayerReactionEvent[]>(
     []
   );
+  const [activeDebate, setActiveDebate] = useState<WordDebateState | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
@@ -535,6 +544,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 isRoundLockedRef.current = false;
                 roundResultsRef.current = null;
                 setRoundResults(null);
+                setActiveDebate(null);
                 onResultsScreenRef.current = false;
                 clearReactions();
                 if (snapshot.hostId === playerIdRef.current) {
@@ -580,6 +590,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               setStopBanner(null);
               onResultsScreenRef.current = false;
               pendingSoloCountdownRef.current = false;
+              setActiveDebate(null);
               clearReactions();
 
               router.replace('/countdown');
@@ -652,6 +663,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 return;
               }
               handleIncomingReaction(msg.reaction);
+              break;
+            }
+
+            case 'debate_state': {
+              if (msg.debate === null) {
+                setActiveDebate(null);
+                break;
+              }
+              if (!isValidDebateState(msg.debate)) {
+                return;
+              }
+              const incoming = msg.debate;
+              const clockOffset = Date.now() - incoming.serverNow;
+              const adjusted: WordDebateState = {
+                ...incoming,
+                endsAt: incoming.endsAt + clockOffset,
+                serverNow: Date.now(),
+                definition:
+                  typeof incoming.definition === 'string'
+                    ? sanitizeDisplayText(incoming.definition, 240)
+                    : null,
+                definitionError:
+                  typeof incoming.definitionError === 'string'
+                    ? sanitizeDisplayText(incoming.definitionError, 160)
+                    : null,
+              };
+              setActiveDebate((prev) => {
+                if (!prev || prev.id !== adjusted.id || prev.status !== adjusted.status) {
+                  notifyLightTap(vibrationEnabledRef.current);
+                }
+                return adjusted;
+              });
               break;
             }
 
@@ -754,6 +797,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               isRoundLockedRef.current = false;
               roundResultsRef.current = null;
               setRoundResults(null);
+              setActiveDebate(null);
               onResultsScreenRef.current = false;
               clearReactions();
               router.replace('/setup');
@@ -777,6 +821,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             setStopBanner(null);
             onResultsScreenRef.current = false;
             pendingSoloCountdownRef.current = false;
+            setActiveDebate(null);
             clearReactions();
             router.replace('/countdown');
           },
@@ -816,6 +861,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           },
           onPlayerReaction: (reaction) => {
             handleIncomingReaction(reaction);
+          },
+          onDebateState: (debate) => {
+            setActiveDebate((prev) => {
+              if (debate && (!prev || prev.id !== debate.id || prev.status !== debate.status)) {
+                notifyLightTap(vibrationEnabledRef.current);
+              }
+              return debate;
+            });
           },
         }, playerAvatarRef.current, playerAvatarBgRef.current);
 
@@ -1320,6 +1373,50 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [handleIncomingReaction, sendWs]
   );
 
+  const startDebate = useCallback(
+    (category: string, targetPlayerId: string) => {
+      if (embeddedHostRef.current) {
+        embeddedHostRef.current.startHostDebate(category, targetPlayerId);
+        return;
+      }
+      if (connectionStatusRef.current === 'connected' && roomRef.current) {
+        sendWs({ type: 'start_debate', category, targetPlayerId });
+      }
+    },
+    [sendWs]
+  );
+
+  const castDebateVote = useCallback(
+    (debateId: string, vote: DebateVoteChoice) => {
+      notifyLightTap(vibrationEnabledRef.current);
+      if (embeddedHostRef.current) {
+        embeddedHostRef.current.castHostDebateVote(debateId, vote);
+        return;
+      }
+      if (connectionStatusRef.current === 'connected' && roomRef.current) {
+        sendWs({ type: 'cast_debate_vote', debateId, vote });
+      }
+    },
+    [sendWs]
+  );
+
+  const requestDebateDefinition = useCallback(
+    (debateId: string) => {
+      if (embeddedHostRef.current) {
+        embeddedHostRef.current.requestHostDebateDefinition(debateId);
+        return;
+      }
+      if (connectionStatusRef.current === 'connected' && roomRef.current) {
+        sendWs({ type: 'request_debate_definition', debateId });
+      }
+    },
+    [sendWs]
+  );
+
+  const dismissDebate = useCallback(() => {
+    setActiveDebate((prev) => (prev && prev.status !== 'voting' ? null : prev));
+  }, []);
+
   const finishGame = useCallback(() => {
     if (embeddedHostRef.current) {
       embeddedHostRef.current.finishGame();
@@ -1404,6 +1501,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     localTotalScoreRef.current = 0;
     roundResultsRef.current = null;
     setRoundResults(null);
+    setActiveDebate(null);
     onResultsScreenRef.current = false;
     clearReactions();
     router.replace('/setup');
@@ -1417,6 +1515,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     setPlayerId(null);
     roundResultsRef.current = null;
     setRoundResults(null);
+    setActiveDebate(null);
     onResultsScreenRef.current = false;
     clearReactions();
     stopBannerRef.current = null;
@@ -1492,6 +1591,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       roundResults,
       activeReactions,
       recentReactions,
+      activeDebate,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,
@@ -1504,6 +1604,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       triggerLocalTimeout,
       nextRound,
       sendReaction,
+      startDebate,
+      castDebateVote,
+      requestDebateDefinition,
+      dismissDebate,
       finishGame,
       playAgain,
       leaveGame,
@@ -1545,6 +1649,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       roundResults,
       activeReactions,
       recentReactions,
+      activeDebate,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,
@@ -1557,6 +1662,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       triggerLocalTimeout,
       nextRound,
       sendReaction,
+      startDebate,
+      castDebateVote,
+      requestDebateDefinition,
+      dismissDebate,
       finishGame,
       playAgain,
       leaveGame,

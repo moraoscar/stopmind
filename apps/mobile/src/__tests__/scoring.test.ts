@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyDebateRejectionToResults,
   areWordsSimilar,
   buildRankedLeaderboard,
+  resolveDebateOutcome,
+  RoundResults,
   scoreRoundLocal,
 } from '@stopmind/shared';
 
@@ -222,4 +225,122 @@ test('allows same word across categories when disallowSameWordAcrossCategories i
   });
 
   assert.equal(res.roundScores.p1, 200);
+});
+
+test('resolveDebateOutcome requires strict majority of invalid votes; ties keep word valid', () => {
+  assert.equal(resolveDebateOutcome({ p1: 'invalid', p2: 'valid' }), 'approved');
+  assert.equal(
+    resolveDebateOutcome({ p1: 'invalid', p2: 'valid', p3: 'valid' }),
+    'approved'
+  );
+  assert.equal(
+    resolveDebateOutcome({ p1: 'invalid', p2: 'invalid', p3: 'valid' }),
+    'rejected'
+  );
+  assert.equal(resolveDebateOutcome({}), 'approved');
+});
+
+test('applyDebateRejectionToResults zeroes EVERY player with the same word and recalculates leaderboard', () => {
+  const scored = scoreRoundLocal({
+    categories: ['Animal', 'Fruta'],
+    letter: 'M',
+    validateLetter: true,
+    players: [
+      { id: 'p1', name: 'Oscar' },
+      { id: 'p2', name: 'Sofía' },
+      { id: 'p3', name: 'Mateo' },
+    ],
+    answersByPlayer: {
+      // p1 and p2 both wrote "Morsa" (50 each); p3 wrote "Mono" (100)
+      p1: { Animal: 'Morsa', Fruta: 'Mango' }, // 50 + 100 = 150
+      p2: { Animal: 'morsa', Fruta: 'Manzana' }, // 50 + 100 = 150
+      p3: { Animal: 'Mono', Fruta: 'Melón' }, // 100 + 100 = 200
+    },
+    hintsUsedByPlayer: { p1: 1, p2: 0, p3: 0 },
+    hintPenaltyPoints: 25,
+  });
+
+  const initialResults: RoundResults = {
+    roundNumber: 1,
+    totalRounds: 3,
+    letter: 'M',
+    stopReason: 'stop',
+    stoppedByName: 'Oscar',
+    stoppedByPlayerId: 'p1',
+    categoryResults: scored.categoryResults,
+    roundScores: scored.roundScores,
+    leaderboard: buildRankedLeaderboard({
+      entries: [
+        {
+          playerId: 'p1',
+          playerName: 'Oscar',
+          roundScore: scored.roundScores.p1, // 125
+          totalScore: 200 + scored.roundScores.p1, // 325
+          hintsUsed: 1,
+          hintPenalty: 25,
+          isHost: true,
+        },
+        {
+          playerId: 'p2',
+          playerName: 'Sofía',
+          roundScore: scored.roundScores.p2, // 150
+          totalScore: 200 + scored.roundScores.p2, // 350
+          hintsUsed: 0,
+          hintPenalty: 0,
+          isHost: false,
+        },
+        {
+          playerId: 'p3',
+          playerName: 'Mateo',
+          roundScore: scored.roundScores.p3, // 200
+          totalScore: 100 + scored.roundScores.p3, // 300
+          hintsUsed: 0,
+          hintPenalty: 0,
+          isHost: false,
+        },
+      ],
+      stopReason: 'stop',
+      stoppedByPlayerId: 'p1',
+    }),
+    isFinalRound: false,
+    validatedBy: 'gemini',
+  };
+
+  const { updatedResults, scoreDeltas, affectedPlayerIds } =
+    applyDebateRejectionToResults({
+      results: initialResults,
+      category: 'Animal',
+      word: 'Morsa',
+    });
+
+  // Both p1 and p2 had "Morsa"/"morsa" -> BOTH drop to 0 pts in Animal
+  assert.deepEqual(affectedPlayerIds.sort(), ['p1', 'p2']);
+  assert.equal(scoreDeltas.p1, -50);
+  assert.equal(scoreDeltas.p2, -50);
+  assert.equal(scoreDeltas.p3, 0);
+
+  const animalEntries = updatedResults.categoryResults[0].entries;
+  assert.equal(animalEntries.find((e) => e.playerId === 'p1')?.points, 0);
+  assert.equal(animalEntries.find((e) => e.playerId === 'p1')?.reason, 'invalid');
+  assert.equal(animalEntries.find((e) => e.playerId === 'p2')?.points, 0);
+  assert.equal(animalEntries.find((e) => e.playerId === 'p2')?.reason, 'invalid');
+  assert.equal(animalEntries.find((e) => e.playerId === 'p3')?.points, 100);
+
+  // p1 had 100 (Mango) - 25 (hintPenalty) = 75 -> total 275
+  // p2 had 100 (Manzana) -> total 300
+  // p3 stayed at 200 -> total 300 (ties with p2 at #1!)
+  assert.equal(updatedResults.roundScores.p1, 75);
+  assert.equal(updatedResults.roundScores.p2, 100);
+  assert.equal(updatedResults.roundScores.p3, 200);
+
+  const byId = Object.fromEntries(
+    updatedResults.leaderboard.map((e) => [e.playerId, e])
+  );
+  assert.equal(byId.p2.totalScore, 300);
+  assert.equal(byId.p3.totalScore, 300);
+  assert.equal(byId.p2.rank, 1);
+  assert.equal(byId.p3.rank, 1);
+  assert.equal(byId.p1.totalScore, 275);
+  assert.equal(byId.p1.rank, 3);
+  assert.equal(updatedResults.debatedOutcomes?.['animal::morsa'], 'rejected');
 });

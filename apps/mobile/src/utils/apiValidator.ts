@@ -1,4 +1,5 @@
 import {
+  ApiDefineWordResponse,
   ApiHintResponse,
   ApiValidateRoundResponse,
   makeValidationKey,
@@ -157,6 +158,42 @@ export async function fetchHintViaBackend(params: {
     const data = (await res.json()) as ApiHintResponse;
     const sanitizedWord = sanitizeDisplayText(data?.word, MAX_HINT_LENGTH);
     return sanitizedWord || null;
+  } catch {
+    clearTimeout(timer);
+    return null;
+  }
+}
+
+export async function fetchWordDefinitionViaBackend(params: {
+  category: string;
+  word: string;
+  timeoutMs?: number;
+}): Promise<{ definition: string; exists: boolean } | null> {
+  const { category, word, timeoutMs = 6000 } = params;
+  const apiBase = getApiBaseUrl();
+  if (!apiBase) return null;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${apiBase}/v1/define-word`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Client-Id': anonymousClientId,
+      },
+      body: JSON.stringify({ category, word }),
+      signal: controller.signal,
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const data = (await res.json()) as ApiDefineWordResponse;
+    const cleanDef = sanitizeDisplayText(data?.definition, 240);
+    if (!cleanDef) return null;
+    return {
+      definition: cleanDef,
+      exists: Boolean(data?.exists),
+    };
   } catch {
     clearTimeout(timer);
     return null;

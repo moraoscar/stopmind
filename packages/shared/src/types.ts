@@ -8,6 +8,7 @@ export interface GameConfig {
   validateLetter: boolean;
   disallowSameWordAcrossCategories?: boolean;
   aiValidation: boolean;
+  debateEnabled?: boolean;
   hintsEnabled: boolean;
   hintPenaltyMode: HintPenaltyMode;
   hintPenaltyPoints: number;
@@ -93,6 +94,41 @@ export interface RoundResults {
   leaderboard: LeaderboardEntry[];
   isFinalRound: boolean;
   validatedBy?: 'gemini' | 'local';
+  /** Map of `makeValidationKey(category, word)` -> debate resolution for this round */
+  debatedOutcomes?: Record<string, 'approved' | 'rejected'>;
+}
+
+export type DebateVoteChoice = 'valid' | 'invalid';
+export type DebateStatus = 'voting' | 'approved' | 'rejected';
+
+export function isDebateVoteChoice(value: unknown): value is DebateVoteChoice {
+  return value === 'valid' || value === 'invalid';
+}
+
+export interface WordDebateState {
+  id: string;
+  roundNumber: number;
+  category: string;
+  word: string;
+  letter: string;
+  targetPlayerId: string;
+  targetPlayerName: string;
+  /** All players in this category who wrote this same normalized word */
+  affectedPlayerIds: string[];
+  affectedPlayerNames: string[];
+  initiatedByPlayerId: string;
+  initiatedByName: string;
+  eligibleVoterIds: string[];
+  votes: Record<string, DebateVoteChoice>;
+  status: DebateStatus;
+  startedAt: number;
+  endsAt: number;
+  serverNow: number;
+  /** True only when AI validation is active for this room/round */
+  canUseAiDefinition: boolean;
+  definitionLoading?: boolean;
+  definition?: string | null;
+  definitionError?: string | null;
 }
 
 export type ReactionId = 'happy' | 'sad' | 'peeking' | 'hourglass' | 'celebrate';
@@ -155,4 +191,15 @@ export interface ApiHintRequest {
 
 export interface ApiHintResponse {
   word: string | null;
+}
+
+export interface ApiDefineWordRequest {
+  category: string;
+  word: string;
+}
+
+export interface ApiDefineWordResponse {
+  definition: string | null;
+  exists: boolean;
+  source?: 'cache' | 'gemini';
 }

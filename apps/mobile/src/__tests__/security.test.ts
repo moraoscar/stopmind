@@ -9,6 +9,7 @@ import {
   isAllowedInviteLinkUrl,
   isAllowedRealtimeWsUrl,
   isPrivateLanHost,
+  isValidDebateState,
   isValidRoomSnapshot,
   isValidRoundResults,
   parseStrictUrl,
@@ -239,6 +240,33 @@ test('Module 6 (API10) & 7.2 — runtime schema validators accept valid payloads
   assert.equal(isValidRoundResults(validResults), true);
   assert.equal(isValidRoundResults({ ...validResults, roundNumber: Number.NaN }), false);
   assert.equal(isValidRoundResults({ ...validResults, letter: 'TOOLONG' }), false);
+
+  const validDebate = {
+    id: 'dbt_123',
+    roundNumber: 1,
+    category: 'Animal',
+    word: 'Marmotix',
+    letter: 'M',
+    targetPlayerId: 'p2',
+    targetPlayerName: 'Sofía',
+    affectedPlayerIds: ['p2', 'p3'],
+    affectedPlayerNames: ['Sofía', 'Mateo'],
+    initiatedByPlayerId: 'host_1',
+    initiatedByName: 'Oscar',
+    eligibleVoterIds: ['host_1', 'p2', 'p3'],
+    votes: { host_1: 'invalid' },
+    status: 'voting',
+    startedAt: Date.now(),
+    endsAt: Date.now() + 45_000,
+    serverNow: Date.now(),
+    canUseAiDefinition: true,
+  };
+  assert.equal(isValidDebateState(validDebate), true);
+  assert.equal(
+    isValidDebateState({ ...validDebate, votes: { host_1: 'hacked' } }),
+    false
+  );
+  assert.equal(isValidDebateState({ ...validDebate, status: 'evil' }), false);
 });
 
 test('Module 8 (LLM05) & 9.1/9.3 — sanitizeDisplayText and reportSafeError redact and invoke pluggable sink', () => {

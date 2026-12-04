@@ -1,8 +1,10 @@
 import {
+  isDebateVoteChoice,
   isReactionId,
   type PlayerReactionEvent,
   type RoomSnapshot,
   type RoundResults,
+  type WordDebateState,
 } from '@stopmind/shared';
 
 /**
@@ -471,6 +473,103 @@ export function isValidReactionEvent(
     return false;
   }
   if (typeof obj.timestamp !== 'number' || !Number.isFinite(obj.timestamp)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Module 6 & 7.2 — Runtime schema validator for WordDebateState received over WebSocket.
+ */
+export function isValidDebateState(value: unknown): value is WordDebateState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || obj.id.length === 0 || obj.id.length > 48) {
+    return false;
+  }
+  if (
+    typeof obj.category !== 'string' ||
+    obj.category.length === 0 ||
+    obj.category.length > 48
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.word !== 'string' ||
+    obj.word.length === 0 ||
+    obj.word.length > 64
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.targetPlayerId !== 'string' ||
+    obj.targetPlayerId.length === 0 ||
+    obj.targetPlayerId.length > 64
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.targetPlayerName !== 'string' ||
+    obj.targetPlayerName.length === 0 ||
+    obj.targetPlayerName.length > 32
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.initiatedByPlayerId !== 'string' ||
+    obj.initiatedByPlayerId.length === 0 ||
+    obj.initiatedByPlayerId.length > 64
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.initiatedByName !== 'string' ||
+    obj.initiatedByName.length === 0 ||
+    obj.initiatedByName.length > 32
+  ) {
+    return false;
+  }
+  if (
+    obj.status !== 'voting' &&
+    obj.status !== 'approved' &&
+    obj.status !== 'rejected'
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(obj.eligibleVoterIds) ||
+    obj.eligibleVoterIds.length > 32 ||
+    obj.eligibleVoterIds.some((id) => typeof id !== 'string')
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(obj.affectedPlayerIds) ||
+    obj.affectedPlayerIds.length > 32 ||
+    obj.affectedPlayerIds.some((id) => typeof id !== 'string')
+  ) {
+    return false;
+  }
+  if (
+    !Array.isArray(obj.affectedPlayerNames) ||
+    obj.affectedPlayerNames.length > 32 ||
+    obj.affectedPlayerNames.some((n) => typeof n !== 'string')
+  ) {
+    return false;
+  }
+  if (!obj.votes || typeof obj.votes !== 'object' || Array.isArray(obj.votes)) {
+    return false;
+  }
+  for (const choice of Object.values(obj.votes as Record<string, unknown>)) {
+    if (!isDebateVoteChoice(choice)) return false;
+  }
+  if (typeof obj.endsAt !== 'number' || !Number.isFinite(obj.endsAt)) {
+    return false;
+  }
+  if (typeof obj.serverNow !== 'number' || !Number.isFinite(obj.serverNow)) {
+    return false;
+  }
+  if (typeof obj.canUseAiDefinition !== 'boolean') {
     return false;
   }
   return true;

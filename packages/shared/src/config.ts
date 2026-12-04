@@ -23,6 +23,8 @@ export function sanitizeConfig(raw: Partial<GameConfig>): GameConfig {
         : false,
     aiValidation:
       typeof raw.aiValidation === 'boolean' ? raw.aiValidation : true,
+    debateEnabled:
+      typeof raw.debateEnabled === 'boolean' ? raw.debateEnabled : true,
     hintsEnabled:
       typeof raw.hintsEnabled === 'boolean' ? raw.hintsEnabled : true,
     hintPenaltyMode:

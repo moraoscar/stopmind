@@ -4,21 +4,31 @@ import {
   LanServerStartResult,
 } from '../../modules/lan-server';
 import {
+  applyDebateRejectionToResults,
+  areWordsSimilar,
   buildRankedLeaderboard,
   collectWordsForAiValidation,
+  DebateVoteChoice,
   DEFAULT_SERVER_PORT,
   GameConfig,
+  isDebateVoteChoice,
   isReactionId,
   LetterDeck,
+  makeValidationKey,
   PlayerReactionEvent,
   ReactionId,
+  resolveDebateOutcome,
   RoomPhase,
   RoomSnapshot,
   RoundResults,
   sanitizeConfig,
   scoreRoundLocal,
+  WordDebateState,
 } from '@stopmind/shared';
-import { validateRoundViaBackend } from '../utils/apiValidator';
+import {
+  fetchWordDefinitionViaBackend,
+  validateRoundViaBackend,
+} from '../utils/apiValidator';
 import {
   canonicalizeRoomCode,
   MAX_LAN_MESSAGE_BYTES,
@@ -47,6 +57,7 @@ export interface EmbeddedHostCallbacks {
   }) => void;
   onRoundResults: (results: RoundResults) => void;
   onPlayerReaction?: (reaction: PlayerReactionEvent) => void;
+  onDebateState?: (debate: WordDebateState | null) => void;
 }
 
 interface InternalPlayer {
@@ -101,9 +112,12 @@ export class EmbeddedHostEngine {
   private stoppedByName: string | null = null;
   private stoppedByPlayerId: string | null = null;
   private lastRoundResults: RoundResults | null = null;
+  private activeDebate: WordDebateState | null = null;
+  private debatedKeys = new Set<string>();
 
   private roundTimer: ReturnType<typeof setTimeout> | null = null;
   private finalizeTimer: ReturnType<typeof setTimeout> | null = null;
+  private debateTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     hostName: string,
@@ -177,6 +191,8 @@ export class EmbeddedHostEngine {
     this.clientToPlayerId.clear();
     this.lastReactionAt.clear();
     this.lastRoundResults = null;
+    this.activeDebate = null;
+    this.debatedKeys.clear();
   }
 
   updateHostName(name: string): void {
@@ -232,6 +248,18 @@ export class EmbeddedHostEngine {
     this.handleReaction(this.hostId, reactionId);
   }
 
+  startHostDebate(category: string, targetPlayerId: string): void {
+    this.handleStartDebate(this.hostId, category, targetPlayerId);
+  }
+
+  castHostDebateVote(debateId: string, vote: DebateVoteChoice): void {
+    this.handleCastDebateVote(this.hostId, debateId, vote);
+  }
+
+  requestHostDebateDefinition(debateId: string): void {
+    void this.handleRequestDebateDefinition(this.hostId, debateId);
+  }
+
   nextRound(): void {
     if (this.phase !== 'results') return;
     if (this.currentRound >= this.config.totalRounds) return;
@@ -241,6 +269,7 @@ export class EmbeddedHostEngine {
   finishGame(): void {
     if (this.phase !== 'results' && this.phase !== 'playing') return;
     this.clearTimers();
+    this.clearActiveDebate(true);
     this.phase = 'finished';
     this.roundEndsAt = null;
     this.stopTriggered = true;
@@ -292,6 +321,8 @@ export class EmbeddedHostEngine {
 
   playAgain(): void {
     this.clearTimers();
+    this.clearActiveDebate(true);
+    this.debatedKeys.clear();
     this.phase = 'lobby';
     this.currentRound = 0;
     this.currentLetter = '';
@@ -320,6 +351,10 @@ export class EmbeddedHostEngine {
     if (this.finalizeTimer) {
       clearTimeout(this.finalizeTimer);
       this.finalizeTimer = null;
+    }
+    if (this.debateTimer) {
+      clearTimeout(this.debateTimer);
+      this.debateTimer = null;
     }
   }
 
@@ -368,6 +403,8 @@ export class EmbeddedHostEngine {
 
   private startRound(): void {
     this.clearTimers();
+    this.clearActiveDebate(true);
+    this.debatedKeys.clear();
     this.currentRound += 1;
     this.currentLetter = this.pickNextLetter();
     this.phase = 'playing';
@@ -755,6 +792,44 @@ export class EmbeddedHostEngine {
         break;
       }
 
+      case 'start_debate': {
+        const playerId = this.clientToPlayerId.get(clientId);
+        if (!playerId) return;
+        const category =
+          typeof msg.category === 'string'
+            ? sanitizeDisplayText(msg.category, 48)
+            : '';
+        const targetPlayerId =
+          typeof msg.targetPlayerId === 'string'
+            ? sanitizeDisplayText(msg.targetPlayerId, 64)
+            : '';
+        if (category && targetPlayerId) {
+          this.handleStartDebate(playerId, category, targetPlayerId);
+        }
+        break;
+      }
+
+      case 'cast_debate_vote': {
+        const playerId = this.clientToPlayerId.get(clientId);
+        if (!playerId) return;
+        if (
+          typeof msg.debateId === 'string' &&
+          isDebateVoteChoice(msg.vote)
+        ) {
+          this.handleCastDebateVote(playerId, msg.debateId, msg.vote);
+        }
+        break;
+      }
+
+      case 'request_debate_definition': {
+        const playerId = this.clientToPlayerId.get(clientId);
+        if (!playerId) return;
+        if (typeof msg.debateId === 'string') {
+          void this.handleRequestDebateDefinition(playerId, msg.debateId);
+        }
+        break;
+      }
+
       case 'leave_room': {
         this.handleClientDisconnected(clientId);
         break;
@@ -793,12 +868,239 @@ export class EmbeddedHostEngine {
     });
   }
 
+  private handleStartDebate(
+    initiatorId: string,
+    category: string,
+    targetPlayerId: string
+  ): void {
+    if (this.config.debateEnabled === false) return;
+    if (this.phase !== 'results' && this.phase !== 'finished') return;
+    if (!this.lastRoundResults || this.players.size < 2) return;
+    if (this.activeDebate && this.activeDebate.status === 'voting') return;
+
+    const initiator = this.players.get(initiatorId);
+    if (!initiator || targetPlayerId === initiatorId) return;
+
+    const catRes = this.lastRoundResults.categoryResults.find(
+      (c) => c.category === category
+    );
+    if (!catRes) return;
+
+    const targetEntry = catRes.entries.find(
+      (e) => e.playerId === targetPlayerId
+    );
+    if (!targetEntry || targetEntry.points <= 0 || !targetEntry.word.trim()) {
+      return;
+    }
+
+    const debateKey = makeValidationKey(category, targetEntry.word);
+    if (this.debatedKeys.has(debateKey)) return;
+
+    const affectedEntries = catRes.entries.filter(
+      (e) => e.points > 0 && areWordsSimilar(e.word, targetEntry.word)
+    );
+    const affectedPlayerIds = affectedEntries.map((e) => e.playerId);
+    const affectedPlayerNames = affectedEntries.map((e) => e.playerName);
+    const affectedSet = new Set(affectedPlayerIds);
+    const nonAffectedVoters = [...this.players.keys()].filter(
+      (id) => !affectedSet.has(id)
+    );
+    const eligibleVoterIds =
+      nonAffectedVoters.length > 0
+        ? nonAffectedVoters
+        : [...this.players.keys()].filter((id) => id !== targetEntry.playerId);
+    if (eligibleVoterIds.length === 0) return;
+
+    const now = Date.now();
+    const debateDurationMs = 45_000;
+    const canUseAiDefinition = Boolean(this.config.aiValidation);
+
+    this.activeDebate = {
+      id: `dbt_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      roundNumber: this.lastRoundResults.roundNumber,
+      category,
+      word: targetEntry.word,
+      letter: this.lastRoundResults.letter,
+      targetPlayerId: targetEntry.playerId,
+      targetPlayerName: targetEntry.playerName,
+      affectedPlayerIds,
+      affectedPlayerNames,
+      initiatedByPlayerId: initiator.id,
+      initiatedByName: initiator.name,
+      eligibleVoterIds,
+      votes: {},
+      status: 'voting',
+      startedAt: now,
+      endsAt: now + debateDurationMs,
+      serverNow: now,
+      canUseAiDefinition,
+      definitionLoading: false,
+      definition: null,
+      definitionError: null,
+    };
+
+    this.emitDebateState();
+    if (this.debateTimer) clearTimeout(this.debateTimer);
+    this.debateTimer = setTimeout(() => {
+      this.debateTimer = null;
+      this.resolveActiveDebate();
+    }, debateDurationMs);
+  }
+
+  private handleCastDebateVote(
+    voterId: string,
+    debateId: string,
+    vote: DebateVoteChoice
+  ): void {
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+    if (this.activeDebate.id !== debateId) return;
+    if (!this.activeDebate.eligibleVoterIds.includes(voterId)) return;
+    if (this.activeDebate.votes[voterId]) return;
+
+    this.activeDebate.votes[voterId] = vote;
+    const allVoted = this.activeDebate.eligibleVoterIds.every((id) =>
+      Boolean(this.activeDebate?.votes[id])
+    );
+    if (allVoted) {
+      this.resolveActiveDebate();
+    } else {
+      this.emitDebateState();
+    }
+  }
+
+  private async handleRequestDebateDefinition(
+    requesterId: string,
+    debateId: string
+  ): Promise<void> {
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+    if (!this.players.has(requesterId)) return;
+    if (this.activeDebate.id !== debateId) return;
+    if (!this.activeDebate.canUseAiDefinition) return;
+    if (this.activeDebate.definitionLoading || this.activeDebate.definition) {
+      return;
+    }
+
+    const { category, word } = this.activeDebate;
+    this.activeDebate.definitionLoading = true;
+    this.activeDebate.definitionError = null;
+    this.emitDebateState();
+
+    const res = await fetchWordDefinitionViaBackend({ category, word });
+    if (!this.activeDebate || this.activeDebate.id !== debateId) return;
+    this.activeDebate.definitionLoading = false;
+    if (res && res.definition) {
+      this.activeDebate.definition = res.definition;
+      this.activeDebate.definitionError = null;
+    } else {
+      this.activeDebate.definitionError =
+        'No se pudo obtener la definición en este momento.';
+    }
+    this.emitDebateState();
+  }
+
+  private resolveActiveDebate(): void {
+    if (this.debateTimer) {
+      clearTimeout(this.debateTimer);
+      this.debateTimer = null;
+    }
+    if (!this.activeDebate || this.activeDebate.status !== 'voting') return;
+
+    const outcome = resolveDebateOutcome(this.activeDebate.votes);
+    this.activeDebate.status = outcome;
+    const debateKey = makeValidationKey(
+      this.activeDebate.category,
+      this.activeDebate.word
+    );
+    this.debatedKeys.add(debateKey);
+
+    if (this.lastRoundResults) {
+      if (outcome === 'rejected') {
+        const { updatedResults, scoreDeltas } = applyDebateRejectionToResults({
+          results: this.lastRoundResults,
+          category: this.activeDebate.category,
+          word: this.activeDebate.word,
+        });
+        for (const [pid, delta] of Object.entries(scoreDeltas)) {
+          const p = this.players.get(pid);
+          if (p && delta !== 0) {
+            p.totalScore = Math.max(0, p.totalScore + delta);
+          }
+        }
+        this.lastRoundResults = updatedResults;
+        this.emitRoomState();
+        this.callbacks.onRoundResults(updatedResults);
+        this.broadcastToGuests({
+          type: 'round_results',
+          results: updatedResults,
+        });
+      } else {
+        const updatedResults: RoundResults = {
+          ...this.lastRoundResults,
+          debatedOutcomes: {
+            ...(this.lastRoundResults.debatedOutcomes ?? {}),
+            [debateKey]: 'approved',
+          },
+        };
+        this.lastRoundResults = updatedResults;
+        this.callbacks.onRoundResults(updatedResults);
+        this.broadcastToGuests({
+          type: 'round_results',
+          results: updatedResults,
+        });
+      }
+    }
+
+    this.emitDebateState();
+  }
+
+  private clearActiveDebate(broadcastNull: boolean): void {
+    if (this.debateTimer) {
+      clearTimeout(this.debateTimer);
+      this.debateTimer = null;
+    }
+    const hadDebate = this.activeDebate !== null;
+    this.activeDebate = null;
+    if (broadcastNull && hadDebate) {
+      this.callbacks.onDebateState?.(null);
+      this.broadcastToGuests({ type: 'debate_state', debate: null });
+    }
+  }
+
+  private emitDebateState(): void {
+    const payload = this.activeDebate
+      ? {
+          ...this.activeDebate,
+          votes: { ...this.activeDebate.votes },
+          serverNow: Date.now(),
+        }
+      : null;
+    this.callbacks.onDebateState?.(payload);
+    this.broadcastToGuests({ type: 'debate_state', debate: payload });
+  }
+
   private handleClientDisconnected(clientId: string): void {
     const playerId = this.clientToPlayerId.get(clientId);
     if (!playerId) return;
     this.clientToPlayerId.delete(clientId);
     this.players.delete(playerId);
     this.emitRoomState();
+
+    if (this.activeDebate && this.activeDebate.status === 'voting') {
+      this.activeDebate.eligibleVoterIds =
+        this.activeDebate.eligibleVoterIds.filter((id) => id !== playerId);
+      delete this.activeDebate.votes[playerId];
+      if (this.activeDebate.eligibleVoterIds.length === 0) {
+        this.clearActiveDebate(true);
+      } else if (
+        this.activeDebate.eligibleVoterIds.every((id) =>
+          Boolean(this.activeDebate?.votes[id])
+        )
+      ) {
+        this.resolveActiveDebate();
+      } else {
+        this.emitDebateState();
+      }
+    }
 
     if (
       this.phase === 'scoring' &&

@@ -1,6 +1,7 @@
 import {
   BatchGetItemCommand,
   DynamoDBClient,
+  GetItemCommand,
   PutItemCommand,
 } from '@aws-sdk/client-dynamodb';
 
@@ -9,13 +10,20 @@ export interface CachedVerdict {
   reason: string;
 }
 
+export interface CachedDefinition {
+  exists: boolean;
+  definition: string;
+}
+
 const CACHE_TTL_SECONDS = 90 * 24 * 60 * 60; // 90 days
 const MAX_MEMORY_ENTRIES = 5000; // Guard against unbounded RAM growth (Módulo 9.3)
 // Versioned prefix so strict-spelling rule updates bypass legacy permissive verdicts
 export const WORD_CACHE_PREFIX = 'WORD_V2#';
+export const DEFINITION_CACHE_PREFIX = 'DEF_V1#';
 
 const dynamo = new DynamoDBClient({});
 const memoryCache = new Map<string, CachedVerdict>();
+const definitionMemoryCache = new Map<string, CachedDefinition>();
 
 export async function getCachedVerdicts(
   keys: string[],
@@ -107,6 +115,67 @@ function setMemoryEntry(key: string, verdict: CachedVerdict): void {
   memoryCache.set(key, verdict);
 }
 
+export async function getCachedDefinition(
+  key: string,
+  tableName?: string
+): Promise<CachedDefinition | null> {
+  const local = definitionMemoryCache.get(key);
+  if (local) return local;
+  if (!tableName) return null;
+
+  try {
+    const res = await dynamo.send(
+      new GetItemCommand({
+        TableName: tableName,
+        Key: { pk: { S: `${DEFINITION_CACHE_PREFIX}${key}` } },
+      })
+    );
+    const row = res.Item;
+    if (!row || !row.definition?.S) return null;
+    const entry: CachedDefinition = {
+      exists: Boolean(row.exists?.BOOL),
+      definition: row.definition.S,
+    };
+    setDefinitionMemoryEntry(key, entry);
+    return entry;
+  } catch {
+    return null;
+  }
+}
+
+export async function putCachedDefinition(
+  key: string,
+  entry: CachedDefinition,
+  tableName?: string
+): Promise<void> {
+  setDefinitionMemoryEntry(key, entry);
+  if (!tableName) return;
+
+  const ttl = Math.floor(Date.now() / 1000) + CACHE_TTL_SECONDS;
+  await dynamo
+    .send(
+      new PutItemCommand({
+        TableName: tableName,
+        Item: {
+          pk: { S: `${DEFINITION_CACHE_PREFIX}${key}` },
+          exists: { BOOL: entry.exists },
+          definition: { S: entry.definition },
+          ttl: { N: String(ttl) },
+        },
+      })
+    )
+    .catch(() => undefined);
+}
+
+function setDefinitionMemoryEntry(key: string, entry: CachedDefinition): void {
+  if (definitionMemoryCache.size >= MAX_MEMORY_ENTRIES) {
+    const firstKey = definitionMemoryCache.keys().next().value;
+    if (firstKey) definitionMemoryCache.delete(firstKey);
+  }
+  definitionMemoryCache.set(key, entry);
+}
+
 export function clearMemoryCache(): void {
   memoryCache.clear();
+  definitionMemoryCache.clear();
 }

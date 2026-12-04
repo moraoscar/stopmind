@@ -48,6 +48,17 @@ export const HintRequestSchema = z
   })
   .strict();
 
+export const DefineWordRequestSchema = z
+  .object({
+    category: canonicalString(32).pipe(
+      z.string().regex(SAFE_CATEGORY_REGEX, 'Categoría inválida')
+    ),
+    word: canonicalString(32).pipe(
+      z.string().regex(SAFE_WORD_REGEX, 'Palabra con caracteres no permitidos')
+    ),
+  })
+  .strict();
+
 // Zero-Trust deterministic schema for Gemini JSON output (OWASP LLM05 & API10)
 export const GeminiOutputSchema = z
   .object({
@@ -69,6 +80,19 @@ export const GeminiOutputSchema = z
         })
       )
       .max(25),
+  })
+  .strict();
+
+export const GeminiDefinitionOutputSchema = z
+  .object({
+    exists: z.boolean(),
+    definition: z
+      .string()
+      .transform((v) =>
+        canonicalizeInput(v)
+          .replace(/[<>"'`{}[\]]/g, '')
+          .slice(0, 220)
+      ),
   })
   .strict();
 

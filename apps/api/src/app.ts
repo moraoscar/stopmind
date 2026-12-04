@@ -10,16 +10,20 @@ import { securityHeadersMiddleware } from './security/headers';
 import { logAuditEvent } from './security/logger';
 import { checkRateLimit } from './security/rateLimit';
 import {
+  DefineWordRequestSchema,
   HintRequestSchema,
   MAX_PAYLOAD_BYTES,
   ValidateRoundRequestSchema,
 } from './security/schemas';
 import {
   CachedVerdict,
+  getCachedDefinition,
   getCachedVerdicts,
+  putCachedDefinition,
   putCachedVerdicts,
 } from './services/cache';
 import {
+  defineWordWithGemini,
   evaluateWithGemini,
   FetchLike,
   GeminiEvalItem,
@@ -331,6 +335,88 @@ export function createApiApp(options: CreateAppOptions = {}) {
     });
 
     return c.json({ word });
+  });
+
+  app.post('/v1/define-word', async (c) => {
+    const traceId = crypto.randomUUID();
+    const clientIp = getClientIp(c.req.raw.headers);
+    const clientId = c.req.header('x-client-id') ?? clientIp;
+    const secrets = await secretsLoader();
+
+    const rl = await checkRateLimit({
+      clientKey: `define:${clientIp}:${clientId}`,
+      pepper: secrets.logPepper,
+      limitPerMinute: rateLimitPerMinute,
+      tableName: dynamoTableName || undefined,
+    });
+
+    if (!rl.allowed) {
+      c.header('Retry-After', String(rl.retryAfterSeconds));
+      return c.json({ error: 'Too many requests', traceId }, 429);
+    }
+
+    const rawBodyText = await c.req.text();
+    if (Buffer.byteLength(rawBodyText, 'utf8') > MAX_PAYLOAD_BYTES) {
+      return c.json({ error: 'Payload too large', traceId }, 413);
+    }
+
+    let rawJson: unknown;
+    try {
+      rawJson = JSON.parse(rawBodyText);
+    } catch {
+      return c.json({ error: 'Invalid JSON payload', traceId }, 400);
+    }
+
+    const parsed = DefineWordRequestSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request parameters', traceId }, 400);
+    }
+
+    const { category, word } = parsed.data;
+    const cacheKey = makeValidationKey(category, word);
+    const cached = await getCachedDefinition(
+      cacheKey,
+      dynamoTableName || undefined
+    );
+    if (cached) {
+      return c.json({
+        definition: cached.definition,
+        exists: cached.exists,
+        source: 'cache' as const,
+      });
+    }
+
+    const result = await defineWordWithGemini({
+      category,
+      word,
+      apiKey: secrets.geminiApiKey,
+      fetchImpl,
+    });
+
+    if (result) {
+      await putCachedDefinition(
+        cacheKey,
+        result,
+        dynamoTableName || undefined
+      );
+      logAuditEvent({
+        module: 'define-word',
+        action: 'WORD_DEFINED',
+        severity: 'INFO',
+        clientIp,
+        actorId: clientId,
+        traceId,
+        pepper: secrets.logPepper,
+        details: { exists: result.exists },
+      });
+      return c.json({
+        definition: result.definition,
+        exists: result.exists,
+        source: 'gemini' as const,
+      });
+    }
+
+    return c.json({ definition: null, exists: false });
   });
 
   return app;

@@ -1,4 +1,5 @@
 import {
+  defineWordViaAwsApi,
   isValidRoomCode,
   MAX_MESSAGE_BYTES,
   OnlineRoomEngine,
@@ -59,7 +60,10 @@ function generateRoomCode(): string {
 export class StopMindRoomDO implements DurableObject {
   private readonly env: Env;
   private readonly sockets = new Map<string, WebSocket>();
-  private readonly timers = new Map<'round' | 'finalize', ReturnType<typeof setTimeout>>();
+  private readonly timers = new Map<
+    'round' | 'finalize' | 'debate',
+    ReturnType<typeof setTimeout>
+  >();
   private engine: OnlineRoomEngine | null = null;
   private seq = 0;
 
@@ -108,6 +112,10 @@ export class StopMindRoomDO implements DurableObject {
         validateWords: async (items) => {
           const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
           return validateRoundViaAwsApi({ apiBaseUrl, items });
+        },
+        defineWord: async ({ category, word }) => {
+          const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
+          return defineWordViaAwsApi({ apiBaseUrl, category, word });
         },
       });
     }

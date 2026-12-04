@@ -1,7 +1,9 @@
 import {
   CategoryResult,
   CategoryScoreEntry,
+  DebateVoteChoice,
   LeaderboardEntry,
+  RoundResults,
   ScoreReason,
 } from './types';
 import { canonicalizeInput, validateWordLocally } from './wordValidator';
@@ -430,4 +432,132 @@ export function buildRankedLeaderboard(params: {
   }
 
   return enriched;
+}
+
+/**
+ * Resolves a word debate from the votes cast.
+ * Requires a strict majority of "invalid" votes to reject the word; ties keep the word valid.
+ */
+export function resolveDebateOutcome(
+  votes: Record<string, DebateVoteChoice>
+): 'approved' | 'rejected' {
+  let validCount = 0;
+  let invalidCount = 0;
+  for (const choice of Object.values(votes)) {
+    if (choice === 'invalid') invalidCount += 1;
+    else if (choice === 'valid') validCount += 1;
+  }
+  return invalidCount > validCount ? 'rejected' : 'approved';
+}
+
+/**
+ * Applies a rejected word debate to an existing RoundResults snapshot:
+ * - Zeroes out points for EVERY player in `category` who wrote the same normalized word.
+ * - Recomputes affected players' `roundScore` (preserving hint penalties) and `totalScore`.
+ * - Rebuilds the ranked leaderboard (preserving STOP tiebreaks).
+ */
+export function applyDebateRejectionToResults(params: {
+  results: RoundResults;
+  category: string;
+  word: string;
+  reasonText?: string;
+}): {
+  updatedResults: RoundResults;
+  scoreDeltas: Record<string, number>;
+  affectedPlayerIds: string[];
+} {
+  const {
+    results,
+    category,
+    word,
+    reasonText = 'Rechazada por votación',
+  } = params;
+  const affectedSet = new Set<string>();
+
+  const nextCategoryResults: CategoryResult[] = results.categoryResults.map(
+    (catRes) => {
+      if (catRes.category !== category) return catRes;
+      return {
+        category: catRes.category,
+        entries: catRes.entries.map((entry) => {
+          if (entry.points > 0 && areWordsSimilar(entry.word, word)) {
+            affectedSet.add(entry.playerId);
+            return {
+              ...entry,
+              points: 0,
+              reason: 'invalid' as ScoreReason,
+              invalidDetail: reasonText,
+              matchedWith: [],
+            };
+          }
+          return entry;
+        }),
+      };
+    }
+  );
+
+  // Recompute raw round points per player from updated category results
+  const rawPointsByPlayer = new Map<string, number>();
+  for (const entry of results.leaderboard) {
+    rawPointsByPlayer.set(entry.playerId, 0);
+  }
+  for (const catRes of nextCategoryResults) {
+    for (const entry of catRes.entries) {
+      rawPointsByPlayer.set(
+        entry.playerId,
+        (rawPointsByPlayer.get(entry.playerId) ?? 0) + entry.points
+      );
+    }
+  }
+
+  const nextRoundScores: Record<string, number> = { ...results.roundScores };
+  const scoreDeltas: Record<string, number> = {};
+
+  const updatedEntries = results.leaderboard.map((entry) => {
+    const oldRoundScore = entry.roundScore;
+    const rawPts = rawPointsByPlayer.get(entry.playerId) ?? 0;
+    const hintPenalty = entry.hintPenalty ?? 0;
+    const newRoundScore = Math.max(0, rawPts - hintPenalty);
+    const delta = newRoundScore - oldRoundScore;
+    nextRoundScores[entry.playerId] = newRoundScore;
+    scoreDeltas[entry.playerId] = delta;
+
+    return {
+      playerId: entry.playerId,
+      playerName: entry.playerName,
+      ...(entry.avatarId ? { avatarId: entry.avatarId } : {}),
+      ...(entry.avatarBg ? { avatarBg: entry.avatarBg } : {}),
+      roundScore: newRoundScore,
+      totalScore: Math.max(0, entry.totalScore + delta),
+      ...(entry.hintsUsed !== undefined ? { hintsUsed: entry.hintsUsed } : {}),
+      ...(entry.hintPenalty !== undefined
+        ? { hintPenalty: entry.hintPenalty }
+        : {}),
+      isHost: entry.isHost,
+    };
+  });
+
+  const nextLeaderboard = buildRankedLeaderboard({
+    entries: updatedEntries,
+    stopReason: results.stopReason,
+    stoppedByPlayerId: results.stoppedByPlayerId ?? null,
+  });
+
+  const debateKey = makeValidationKey(category, word);
+  const updatedResults: RoundResults = {
+    ...results,
+    categoryResults: nextCategoryResults,
+    roundScores: nextRoundScores,
+    leaderboard: nextLeaderboard,
+    debatedOutcomes: {
+      ...(results.debatedOutcomes ?? {}),
+      [debateKey]: 'rejected',
+    },
+  };
+
+  return {
+    updatedResults,
+    scoreDeltas,
+    affectedPlayerIds: [...affectedSet],
+  };
 }

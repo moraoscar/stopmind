@@ -47,6 +47,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   validateLetter: true,
   disallowSameWordAcrossCategories: false,
   aiValidation: true,
+  debateEnabled: true,
   hintsEnabled: true,
   hintPenaltyMode: 'points',
   hintPenaltyPoints: 20,
