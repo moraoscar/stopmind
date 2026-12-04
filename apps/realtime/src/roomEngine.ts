@@ -621,6 +621,8 @@ export class OnlineRoomEngine {
         categories: this.config.categories,
         letter: this.currentLetter,
         validateLetter: this.config.validateLetter,
+        disallowSameWordAcrossCategories:
+          this.config.disallowSameWordAcrossCategories,
         players: playerList,
         answersByPlayer: this.roundAnswers,
       });
@@ -651,6 +653,8 @@ export class OnlineRoomEngine {
       categories: this.config.categories,
       letter: this.currentLetter,
       validateLetter: this.config.validateLetter,
+      disallowSameWordAcrossCategories:
+        this.config.disallowSameWordAcrossCategories,
       players: playerList,
       answersByPlayer: this.roundAnswers,
       aiVerdicts,

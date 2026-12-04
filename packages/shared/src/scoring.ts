@@ -114,19 +114,65 @@ export function startsWithLetter(rawWord: string, letter: string): boolean {
   return normalized.startsWith(target);
 }
 
+/**
+ * Finds categories where a player repeated the exact same normalized word
+ * already used in an earlier category. Returns a map of `duplicateCategory -> firstCategory`.
+ */
+export function findCrossCategoryDuplicates(
+  categories: string[],
+  answers: Record<string, string> | undefined
+): Record<string, string> {
+  const firstSeenByWord = new Map<string, string>();
+  const duplicates: Record<string, string> = {};
+  if (!answers) return duplicates;
+
+  for (const category of categories) {
+    const trimmed = canonicalizeInput(answers[category] ?? '');
+    const normalized = normalizeWord(trimmed);
+    if (!normalized) continue;
+
+    const firstCat = firstSeenByWord.get(normalized);
+    if (firstCat) {
+      duplicates[category] = firstCat;
+    } else {
+      firstSeenByWord.set(normalized, category);
+    }
+  }
+  return duplicates;
+}
+
 export function collectWordsForAiValidation(params: {
   categories: string[];
   letter: string;
   validateLetter: boolean;
+  disallowSameWordAcrossCategories?: boolean;
   players: { id: string; name: string }[];
   answersByPlayer: Record<string, Record<string, string>>;
 }): { key: string; category: string; word: string; letter: string }[] {
-  const { categories, letter, validateLetter, players, answersByPlayer } = params;
+  const {
+    categories,
+    letter,
+    validateLetter,
+    disallowSameWordAcrossCategories = false,
+    players,
+    answersByPlayer,
+  } = params;
   const items: { key: string; category: string; word: string; letter: string }[] = [];
   const seen = new Set<string>();
 
+  const crossDupByPlayer: Record<string, Record<string, string>> = {};
+  if (disallowSameWordAcrossCategories) {
+    for (const player of players) {
+      crossDupByPlayer[player.id] = findCrossCategoryDuplicates(
+        categories,
+        answersByPlayer[player.id]
+      );
+    }
+  }
+
   for (const category of categories) {
     for (const player of players) {
+      if (crossDupByPlayer[player.id]?.[category]) continue;
       const trimmed = canonicalizeInput(answersByPlayer[player.id]?.[category] ?? '');
       const normalized = normalizeWord(trimmed);
       if (!normalized) continue;
@@ -147,6 +193,7 @@ export function scoreRoundLocal(params: {
   categories: string[];
   letter: string;
   validateLetter: boolean;
+  disallowSameWordAcrossCategories?: boolean;
   players: { id: string; name: string }[];
   answersByPlayer: Record<string, Record<string, string>>;
   aiVerdicts?: Map<string, { valid: boolean; reason?: string }>;
@@ -161,6 +208,7 @@ export function scoreRoundLocal(params: {
     categories,
     letter,
     validateLetter,
+    disallowSameWordAcrossCategories = false,
     players,
     answersByPlayer,
     aiVerdicts,
@@ -169,9 +217,16 @@ export function scoreRoundLocal(params: {
   } = params;
   const roundScores: Record<string, number> = {};
   const hintPenalties: Record<string, number> = {};
+  const crossDupByPlayer: Record<string, Record<string, string>> = {};
   for (const player of players) {
     roundScores[player.id] = 0;
     hintPenalties[player.id] = 0;
+    if (disallowSameWordAcrossCategories) {
+      crossDupByPlayer[player.id] = findCrossCategoryDuplicates(
+        categories,
+        answersByPlayer[player.id]
+      );
+    }
   }
 
   const categoryResults: CategoryResult[] = categories.map((category) => {
@@ -182,8 +237,13 @@ export function scoreRoundLocal(params: {
       let status: 'valid' | 'empty' | 'wrong_letter' | 'invalid' = 'valid';
       let invalidDetail: string | undefined;
 
+      const repeatedFromCategory = crossDupByPlayer[player.id]?.[category];
+
       if (!normalized) {
         status = 'empty';
+      } else if (repeatedFromCategory) {
+        status = 'invalid';
+        invalidDetail = `Ya la usaste en ${repeatedFromCategory}`;
       } else if (validateLetter && letter && !startsWithLetter(trimmed, letter)) {
         status = 'wrong_letter';
       } else {

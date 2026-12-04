@@ -479,6 +479,28 @@ export default function SetupScreen() {
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
                 <Text style={styles.switchTitle}>
+                  No repetir palabra entre categorías
+                </Text>
+                <Text style={styles.switchDesc}>
+                  Si escribes la misma palabra en más de una categoría, solo
+                  cuenta la primera vez y las repetidas valen 0 puntos.
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(config.disallowSameWordAcrossCategories)}
+                onValueChange={(val) =>
+                  updateConfig({ disallowSameWordAcrossCategories: val })
+                }
+                trackColor={{ false: COLORS.border, true: COLORS.indigo }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextWrap}>
+                <Text style={styles.switchTitle}>
                   Revisión inteligente de palabras
                 </Text>
                 <Text style={styles.switchDesc}>

@@ -1039,6 +1039,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         categories: cfg.categories,
         letter: localLetterRef.current,
         validateLetter: cfg.validateLetter,
+        disallowSameWordAcrossCategories: cfg.disallowSameWordAcrossCategories,
         players: playersList,
         answersByPlayer: snapshotAnswers,
       });
@@ -1059,6 +1060,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       categories: cfg.categories,
       letter: localLetterRef.current,
       validateLetter: cfg.validateLetter,
+      disallowSameWordAcrossCategories: cfg.disallowSameWordAcrossCategories,
       players: playersList,
       answersByPlayer: snapshotAnswers,
       aiVerdicts,

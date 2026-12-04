@@ -17,6 +17,10 @@ export function sanitizeConfig(raw: Partial<GameConfig>): GameConfig {
     totalRounds: Math.max(1, Math.min(15, Number(raw.totalRounds) || 3)),
     validateLetter:
       typeof raw.validateLetter === 'boolean' ? raw.validateLetter : true,
+    disallowSameWordAcrossCategories:
+      typeof raw.disallowSameWordAcrossCategories === 'boolean'
+        ? raw.disallowSameWordAcrossCategories
+        : false,
     aiValidation:
       typeof raw.aiValidation === 'boolean' ? raw.aiValidation : true,
     hintsEnabled:

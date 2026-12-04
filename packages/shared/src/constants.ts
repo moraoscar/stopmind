@@ -45,6 +45,7 @@ export const DEFAULT_CONFIG: GameConfig = {
   timeLimitSeconds: 60,
   totalRounds: 3,
   validateLetter: true,
+  disallowSameWordAcrossCategories: false,
   aiValidation: true,
   hintsEnabled: true,
   hintPenaltyMode: 'points',

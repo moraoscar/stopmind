@@ -13,7 +13,10 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { startsWithLetter } from '@stopmind/shared';
+import {
+  findCrossCategoryDuplicates,
+  startsWithLetter,
+} from '@stopmind/shared';
 import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
 import { useGame } from '../context/GameContext';
 import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
@@ -238,6 +241,21 @@ export default function PlayScreen() {
     activeValue.trim().length > 0 &&
     !startsWithLetter(activeValue, currentLetter);
 
+  const disallowCrossCategoryDuplicates = Boolean(
+    activeConfig.disallowSameWordAcrossCategories
+  );
+
+  const crossCategoryDuplicates = useMemo(
+    () =>
+      disallowCrossCategoryDuplicates
+        ? findCrossCategoryDuplicates(categories, answers)
+        : {},
+    [disallowCrossCategoryDuplicates, categories, answers]
+  );
+
+  const activeCrossCatDuplicate = crossCategoryDuplicates[activeCategory] ?? null;
+  const activeHasWarning = activeWrongLetter || Boolean(activeCrossCatDuplicate);
+
   const roundsPlayedBefore = Math.max(0, currentRound - 1);
 
   const handleEarlyExit = () => {
@@ -388,6 +406,8 @@ export default function PlayScreen() {
               validateLetter &&
               trimmed.length > 0 &&
               !startsWithLetter(trimmed, currentLetter);
+            const repeatedFrom = crossCategoryDuplicates[cat];
+            const hasEntryWarn = wrongLetter || Boolean(repeatedFrom);
 
             return (
               <Pressable
@@ -408,7 +428,7 @@ export default function PlayScreen() {
                     trimmed.length > 0 && !isSelected && styles.catIndexFilled,
                   ]}
                 >
-                  {trimmed.length > 0 && !wrongLetter ? (
+                  {trimmed.length > 0 && !hasEntryWarn ? (
                     <Ionicons
                       name="checkmark"
                       size={15}
@@ -439,7 +459,7 @@ export default function PlayScreen() {
                     style={[
                       styles.catValue,
                       !trimmed && styles.catPlaceholder,
-                      wrongLetter && styles.catWrongLetter,
+                      hasEntryWarn && styles.catWrongLetter,
                     ]}
                     numberOfLines={1}
                   >
@@ -452,6 +472,10 @@ export default function PlayScreen() {
                     <Text style={styles.warnBadgeText}>
                       No es {currentLetter}
                     </Text>
+                  </View>
+                ) : repeatedFrom ? (
+                  <View style={styles.warnBadge}>
+                    <Text style={styles.warnBadgeText}>Repetida</Text>
                   </View>
                 ) : isSelected ? (
                   <View style={styles.editingPill}>
@@ -484,7 +508,11 @@ export default function PlayScreen() {
               <Text style={styles.dockCategoryLabel} numberOfLines={1}>
                 {safeIndex + 1}. {activeCategory}
               </Text>
-              {validateLetter && currentLetter ? (
+              {activeCrossCatDuplicate ? (
+                <Text style={[styles.dockHint, styles.dockHintWarn]}>
+                  Ya usada en &ldquo;{activeCrossCatDuplicate}&rdquo; (0 pts)
+                </Text>
+              ) : validateLetter && currentLetter ? (
                 <Text
                   style={[
                     styles.dockHint,
@@ -527,7 +555,7 @@ export default function PlayScreen() {
             <View
               style={[
                 styles.inputBox,
-                activeWrongLetter && styles.inputBoxWarn,
+                activeHasWarning && styles.inputBoxWarn,
                 isInputBlocked && styles.inputBoxLocked,
               ]}
             >

@@ -170,3 +170,53 @@ test('buildRankedLeaderboard — 3 players all tied at 300 pts where P3 pressed 
   assert.equal(byId.p1.rank, 2);
   assert.equal(byId.p2.rank, 2);
 });
+
+test('disallowSameWordAcrossCategories invalidates repeated words (0 pts) without penalizing other players', () => {
+  const res = scoreRoundLocal({
+    categories: ['Nombre', 'Color', 'Cosa'],
+    letter: 'A',
+    validateLetter: true,
+    disallowSameWordAcrossCategories: true,
+    players: [
+      { id: 'p1', name: 'Oscar' },
+      { id: 'p2', name: 'Sofía' },
+    ],
+    answersByPlayer: {
+      p1: { Nombre: 'Ana', Color: 'Azul', Cosa: 'AZUL' },
+      p2: { Nombre: 'Andrés', Color: 'Amarillo', Cosa: 'Azul' },
+    },
+  });
+
+  const colorEntries = res.categoryResults.find((c) => c.category === 'Color')!.entries;
+  const cosaEntries = res.categoryResults.find((c) => c.category === 'Cosa')!.entries;
+
+  // p1 gets 100 in Nombre, 100 in Color ("Azul" 1st time), and 0 in Cosa ("AZUL" repeated)
+  assert.equal(colorEntries.find((e) => e.playerId === 'p1')?.points, 100);
+  assert.equal(cosaEntries.find((e) => e.playerId === 'p1')?.points, 0);
+  assert.equal(cosaEntries.find((e) => e.playerId === 'p1')?.reason, 'invalid');
+  assert.equal(
+    cosaEntries.find((e) => e.playerId === 'p1')?.invalidDetail,
+    'Ya la usaste en Color'
+  );
+  assert.equal(res.roundScores.p1, 200);
+
+  // p2 legitimately wrote "Azul" in Cosa -> still gets 100 pts (not penalized by p1's invalid repeat)
+  assert.equal(cosaEntries.find((e) => e.playerId === 'p2')?.points, 100);
+  assert.equal(cosaEntries.find((e) => e.playerId === 'p2')?.reason, 'unique');
+  assert.equal(res.roundScores.p2, 300);
+});
+
+test('allows same word across categories when disallowSameWordAcrossCategories is false', () => {
+  const res = scoreRoundLocal({
+    categories: ['Color', 'Cosa'],
+    letter: 'A',
+    validateLetter: true,
+    disallowSameWordAcrossCategories: false,
+    players: [{ id: 'p1', name: 'Oscar' }],
+    answersByPlayer: {
+      p1: { Color: 'Azul', Cosa: 'Azul' },
+    },
+  });
+
+  assert.equal(res.roundScores.p1, 200);
+});

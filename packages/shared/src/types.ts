@@ -6,6 +6,7 @@ export interface GameConfig {
   timeLimitSeconds: number;
   totalRounds: number;
   validateLetter: boolean;
+  disallowSameWordAcrossCategories?: boolean;
   aiValidation: boolean;
   hintsEnabled: boolean;
   hintPenaltyMode: HintPenaltyMode;
