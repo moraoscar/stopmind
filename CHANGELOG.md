@@ -17,6 +17,7 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
   - Mueve automáticamente los botones principales (**Jugar**, **Siguiente**, **STOP**, **Jugar de nuevo**, **Finalizar** e **Inicio**) a la columna lateral derecha al alcance del pulgar, liberando espacio vertical para las categorías, el teclado y los resultados.
 
 ### Corregido
+- **Verificación de Android App Links (`apps/web/.well-known/assetlinks.json`, `package.json`)**: publicado el archivo `.well-known/assetlinks.json` con las huellas SHA-256 de firma de Google Play para verificar el dominio `stopmind.cxvone.com` y habilitar enlaces profundos `/join` en Android.
 - **Solicitud de permiso de cámara conforme a Apple Guideline 5.1.1 (`QrScannerView.tsx`)**: reemplazado el botón `"Permitir cámara"` por `"Continuar"` y ajustado el texto previo al diálogo del sistema para describir el uso del escáner QR de forma neutral, manteniendo el enlace a **Ajustes** cuando el acceso está desactivado y la alternativa de código manual.
 
 ---

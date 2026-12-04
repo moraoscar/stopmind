@@ -1,0 +1,16 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.cxvone.stopmind",
+      "sha256_cert_fingerprints": [
+        "79:A7:76:A7:06:91:F5:9E:BB:CA:B7:00:8E:CB:B1:AE:BA:83:01:05:39:B2:1B:6C:53:C3:22:CF:0D:22:09:39",
+        "A6:F0:89:A2:D2:83:52:5F:1E:BD:D5:74:DC:FD:67:C5:CD:64:CE:73:31:DA:3C:0F:3B:5D:59:B2:BA:E1:00:FE",
+        "F3:4A:01:CA:82:AA:26:E2:55:DA:DD:23:87:BD:B0:1F:32:4D:2B:55:DD:5F:B9:85:6B:C3:98:58:41:38:15:5F"
+      ]
+    }
+  }
+]
