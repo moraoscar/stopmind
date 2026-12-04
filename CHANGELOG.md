@@ -11,7 +11,21 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
-### Agregado
+---
+
+## [1.2.2] - 2026-12-03
+
+### Novedades para usuarios *(listo para App Store / Google Play)*
+```text
+¡Cada ronda de STOPMind! ahora es aún más emocionante!
+
+• Cuenta regresiva 3… 2… 1… con vibración y sonidos al iniciar cada ronda, al presionar STOP y al celebrar el 1.er lugar (con controles de Sonido y Vibración en Inicio).
+• Reacciones en vivo en la tabla de posiciones (😄 😢 🫣 ⏳ 🎉) visibles incluso si estás revisando el detalle de categorías.
+• Nueva regla opcional: evita repetir la misma palabra en varias categorías.
+• Mejor experiencia en iPhone Duo, enlaces de invitación Android y ajustes de permisos.
+```
+
+### Detalle técnico (Agregado)
 - **Pantalla de cuenta regresiva `3… 2… 1…` + vibración y sonidos de partida (`countdown.tsx`, `expo-audio`, `gameFeedback.ts`, `playerStorage.ts`, `GameContext.tsx`, `index.tsx`, `results.tsx`)**:
   - Nueva pantalla previa al inicio de cada ronda con el fondo de palabras desenfocadas y números grandes centrados (`3 → 2 → 1`) que se encogen con cada pulso (`countdown-tick.wav` + háptico ligero) manteniendo el tiempo completo de juego sincronizado en **Solo**, **Wi-Fi local** y **Online**.
   - Al finalizar el conteo y arrancar la ronda, todos los teléfonos vibran con un patrón distintivo y reproducen el sonido de inicio (`round-start.wav`) para avisar al instante que el reloj comenzó a correr.
