@@ -5,6 +5,8 @@ import { sanitizeAvatarBg, sanitizeAvatarId } from './security';
 const WEB_STORAGE_KEY = 'stopmind_player_name';
 const WEB_AVATAR_STORAGE_KEY = 'stopmind_player_avatar';
 const WEB_AVATAR_BG_STORAGE_KEY = 'stopmind_player_avatar_bg';
+const WEB_SOUND_STORAGE_KEY = 'stopmind_sound_enabled';
+const WEB_VIBRATION_STORAGE_KEY = 'stopmind_vibration_enabled';
 const PROFILE_FILENAME = 'stopmind-player-profile.json';
 const DEFAULT_PLAYER_NAME = 'Jugador';
 export const DEFAULT_AVATAR_ID = 'joven_m';
@@ -14,17 +16,23 @@ export interface LocalPlayerProfile {
   playerName: string;
   avatarId: string;
   avatarBg: string;
+  soundEnabled: boolean;
+  vibrationEnabled: boolean;
+}
+
+interface RawProfileData {
+  playerName?: string;
+  avatarId?: string;
+  avatarBg?: string;
+  soundEnabled?: boolean;
+  vibrationEnabled?: boolean;
 }
 
 function getProfileFile(): File {
   return new File(Paths.document, PROFILE_FILENAME);
 }
 
-function readRawProfile(): {
-  playerName?: string;
-  avatarId?: string;
-  avatarBg?: string;
-} {
+function readRawProfile(): RawProfileData {
   try {
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined') return {};
@@ -33,7 +41,15 @@ function readRawProfile(): {
         window.localStorage.getItem(WEB_AVATAR_STORAGE_KEY) ?? undefined;
       const avatarBg =
         window.localStorage.getItem(WEB_AVATAR_BG_STORAGE_KEY) ?? undefined;
-      return { playerName: name, avatarId: avatar, avatarBg };
+      const soundRaw = window.localStorage.getItem(WEB_SOUND_STORAGE_KEY);
+      const vibRaw = window.localStorage.getItem(WEB_VIBRATION_STORAGE_KEY);
+      return {
+        playerName: name,
+        avatarId: avatar,
+        avatarBg,
+        soundEnabled: soundRaw === null ? undefined : soundRaw !== 'false',
+        vibrationEnabled: vibRaw === null ? undefined : vibRaw !== 'false',
+      };
     }
 
     const file = getProfileFile();
@@ -45,6 +61,8 @@ function readRawProfile(): {
       playerName?: unknown;
       avatarId?: unknown;
       avatarBg?: unknown;
+      soundEnabled?: unknown;
+      vibrationEnabled?: unknown;
     };
     return {
       playerName:
@@ -53,17 +71,21 @@ function readRawProfile(): {
         typeof parsed?.avatarId === 'string' ? parsed.avatarId : undefined,
       avatarBg:
         typeof parsed?.avatarBg === 'string' ? parsed.avatarBg : undefined,
+      soundEnabled:
+        typeof parsed?.soundEnabled === 'boolean'
+          ? parsed.soundEnabled
+          : undefined,
+      vibrationEnabled:
+        typeof parsed?.vibrationEnabled === 'boolean'
+          ? parsed.vibrationEnabled
+          : undefined,
     };
   } catch {
     return {};
   }
 }
 
-function writeRawProfile(profile: {
-  playerName?: string;
-  avatarId?: string;
-  avatarBg?: string;
-}): void {
+function writeRawProfile(profile: RawProfileData): void {
   try {
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined') return;
@@ -85,11 +107,29 @@ function writeRawProfile(profile: {
       } else {
         window.localStorage.removeItem(WEB_AVATAR_BG_STORAGE_KEY);
       }
+      if (typeof profile.soundEnabled === 'boolean') {
+        window.localStorage.setItem(
+          WEB_SOUND_STORAGE_KEY,
+          String(profile.soundEnabled)
+        );
+      }
+      if (typeof profile.vibrationEnabled === 'boolean') {
+        window.localStorage.setItem(
+          WEB_VIBRATION_STORAGE_KEY,
+          String(profile.vibrationEnabled)
+        );
+      }
       return;
     }
 
     const file = getProfileFile();
-    if (!profile.playerName && !profile.avatarId && !profile.avatarBg) {
+    if (
+      !profile.playerName &&
+      !profile.avatarId &&
+      !profile.avatarBg &&
+      typeof profile.soundEnabled !== 'boolean' &&
+      typeof profile.vibrationEnabled !== 'boolean'
+    ) {
       if (file.exists) {
         file.delete();
       }
@@ -130,6 +170,16 @@ export function loadSavedAvatarBg(): string {
   return sanitizeAvatarBg(avatarBg) ?? DEFAULT_AVATAR_BG_ID;
 }
 
+export function loadSavedSoundEnabled(): boolean {
+  const { soundEnabled } = readRawProfile();
+  return soundEnabled ?? true;
+}
+
+export function loadSavedVibrationEnabled(): boolean {
+  const { vibrationEnabled } = readRawProfile();
+  return vibrationEnabled ?? true;
+}
+
 /**
  * Persists the player's nickname strictly on-device in the app sandbox.
  */
@@ -137,9 +187,8 @@ export function savePlayerNameLocal(rawName: string): void {
   const cleaned = rawName.trim().slice(0, 22);
   const current = readRawProfile();
   writeRawProfile({
-    ...(cleaned ? { playerName: cleaned } : {}),
-    ...(current.avatarId ? { avatarId: current.avatarId } : {}),
-    ...(current.avatarBg ? { avatarBg: current.avatarBg } : {}),
+    ...current,
+    playerName: cleaned || undefined,
   });
 }
 
@@ -150,9 +199,8 @@ export function savePlayerAvatarLocal(rawAvatarId: string): void {
   const cleaned = sanitizeAvatarId(rawAvatarId) ?? DEFAULT_AVATAR_ID;
   const current = readRawProfile();
   writeRawProfile({
-    ...(current.playerName ? { playerName: current.playerName } : {}),
+    ...current,
     avatarId: cleaned,
-    ...(current.avatarBg ? { avatarBg: current.avatarBg } : {}),
   });
 }
 
@@ -163,8 +211,23 @@ export function savePlayerAvatarBgLocal(rawBgId: string): void {
   const cleaned = sanitizeAvatarBg(rawBgId) ?? DEFAULT_AVATAR_BG_ID;
   const current = readRawProfile();
   writeRawProfile({
-    ...(current.playerName ? { playerName: current.playerName } : {}),
-    ...(current.avatarId ? { avatarId: current.avatarId } : {}),
+    ...current,
     avatarBg: cleaned,
+  });
+}
+
+export function saveSoundEnabledLocal(enabled: boolean): void {
+  const current = readRawProfile();
+  writeRawProfile({
+    ...current,
+    soundEnabled: enabled,
+  });
+}
+
+export function saveVibrationEnabledLocal(enabled: boolean): void {
+  const current = readRawProfile();
+  writeRawProfile({
+    ...current,
+    vibrationEnabled: enabled,
   });
 }

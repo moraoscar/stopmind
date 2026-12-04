@@ -29,6 +29,7 @@ import {
   SIZES,
   SPACING,
 } from '../theme/tokens';
+import { notifyRoundStart } from '../utils/gameFeedback';
 import { promptStoreReviewManually } from '../utils/storeReview';
 
 export default function HomeScreen() {
@@ -39,6 +40,10 @@ export default function HomeScreen() {
     setPlayerAvatar,
     playerAvatarBg,
     setPlayerAvatarBg,
+    soundEnabled,
+    setSoundEnabled,
+    vibrationEnabled,
+    setVibrationEnabled,
   } = useGame();
   const { height } = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
@@ -268,6 +273,72 @@ export default function HomeScreen() {
 
               {!keyboardVisible && (
                 <>
+                  {Platform.OS !== 'web' && (
+                    <View style={styles.feedbackRow}>
+                      <Pressable
+                        onPress={() => {
+                          const next = !soundEnabled;
+                          setSoundEnabled(next);
+                          if (next) {
+                            notifyRoundStart({ sound: true, vibration: false });
+                          }
+                        }}
+                        style={[
+                          styles.feedbackChip,
+                          soundEnabled && styles.feedbackChipOn,
+                        ]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: soundEnabled }}
+                        accessibilityLabel="Sonido de partida"
+                      >
+                        <Ionicons
+                          name={soundEnabled ? 'volume-high' : 'volume-mute'}
+                          size={14}
+                          color={soundEnabled ? COLORS.indigo : COLORS.inkMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.feedbackChipText,
+                            soundEnabled && styles.feedbackChipTextOn,
+                          ]}
+                        >
+                          Sonido {soundEnabled ? 'ON' : 'OFF'}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        onPress={() => {
+                          const next = !vibrationEnabled;
+                          setVibrationEnabled(next);
+                          if (next) {
+                            notifyRoundStart({ sound: false, vibration: true });
+                          }
+                        }}
+                        style={[
+                          styles.feedbackChip,
+                          vibrationEnabled && styles.feedbackChipOn,
+                        ]}
+                        accessibilityRole="switch"
+                        accessibilityState={{ checked: vibrationEnabled }}
+                        accessibilityLabel="Vibración al iniciar ronda"
+                      >
+                        <Ionicons
+                          name={vibrationEnabled ? 'pulse' : 'notifications-off-outline'}
+                          size={14}
+                          color={vibrationEnabled ? COLORS.indigo : COLORS.inkMuted}
+                        />
+                        <Text
+                          style={[
+                            styles.feedbackChipText,
+                            vibrationEnabled && styles.feedbackChipTextOn,
+                          ]}
+                        >
+                          Vibración {vibrationEnabled ? 'ON' : 'OFF'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  )}
+
                   <View style={styles.lanBadge}>
                     <Ionicons name="wifi" size={14} color={COLORS.emerald} />
                     <Text style={styles.lanBadgeText}>
@@ -493,6 +564,35 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.sm,
     color: COLORS.inkMuted,
     marginTop: 1,
+  },
+  feedbackRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.sm,
+  },
+  feedbackChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: SPACING.md,
+    paddingVertical: SPACING.xs,
+    borderRadius: RADII.pill,
+    backgroundColor: COLORS.surfaceTranslucent,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  feedbackChipOn: {
+    backgroundColor: COLORS.indigoSoft,
+    borderColor: COLORS.indigoBorder,
+  },
+  feedbackChipText: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.bold,
+    color: COLORS.inkMuted,
+  },
+  feedbackChipTextOn: {
+    color: COLORS.indigo,
   },
   lanBadge: {
     flexDirection: 'row',

@@ -94,6 +94,33 @@ export interface RoundResults {
   validatedBy?: 'gemini' | 'local';
 }
 
+export type ReactionId = 'happy' | 'sad' | 'peeking' | 'hourglass' | 'celebrate';
+
+export const VALID_REACTION_IDS: readonly ReactionId[] = [
+  'happy',
+  'sad',
+  'peeking',
+  'hourglass',
+  'celebrate',
+] as const;
+
+export function isReactionId(value: unknown): value is ReactionId {
+  return (
+    typeof value === 'string' &&
+    (VALID_REACTION_IDS as readonly string[]).includes(value)
+  );
+}
+
+export interface PlayerReactionEvent {
+  id: string;
+  playerId: string;
+  playerName: string;
+  avatarId?: string;
+  avatarBg?: string;
+  reactionId: ReactionId;
+  timestamp: number;
+}
+
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'local';
 
 // Shared API contract between apps/mobile and apps/api (Zero PII)

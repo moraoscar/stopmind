@@ -4,8 +4,10 @@ import {
   collectWordsForAiValidation,
   DEFAULT_CONFIG,
   GameConfig,
+  isReactionId,
   LetterDeck,
   makeValidationKey,
+  PlayerReactionEvent,
   RoomPhase,
   RoomSnapshot,
   RoundResults,
@@ -80,6 +82,7 @@ export class OnlineRoomEngine {
   private phase: RoomPhase = 'lobby';
   private config: GameConfig = { ...DEFAULT_CONFIG };
   private players = new Map<string, InternalPlayer>();
+  private lastReactionAt = new Map<string, number>();
 
   private currentRound = 0;
   private currentLetter = '';
@@ -156,6 +159,9 @@ export class OnlineRoomEngine {
       case 'play_again':
         this.handlePlayAgain(clientId);
         break;
+      case 'send_reaction':
+        this.handleSendReaction(clientId, msg);
+        break;
       case 'leave_room':
         this.handleDisconnect(clientId);
         break;
@@ -208,6 +214,7 @@ export class OnlineRoomEngine {
     this.stoppedByName = null;
     this.stoppedByPlayerId = null;
     this.lastRoundResults = null;
+    this.lastReactionAt.clear();
   }
 
   private handleCreateRoom(clientId: string, msg: Record<string, unknown>): void {
@@ -404,6 +411,36 @@ export class OnlineRoomEngine {
     this.emitRoomState();
   }
 
+  private handleSendReaction(
+    clientId: string,
+    msg: Record<string, unknown>
+  ): void {
+    if (this.phase !== 'results' && this.phase !== 'finished') return;
+    if (!isReactionId(msg.reactionId)) return;
+    const player = this.players.get(clientId);
+    if (!player) return;
+
+    const now = Date.now();
+    const prevAt = this.lastReactionAt.get(clientId) ?? 0;
+    if (now - prevAt < 750) return;
+    this.lastReactionAt.set(clientId, now);
+
+    const reaction: PlayerReactionEvent = {
+      id: `rxn_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      playerId: player.id,
+      playerName: player.name,
+      ...(player.avatarId ? { avatarId: player.avatarId } : {}),
+      ...(player.avatarBg ? { avatarBg: player.avatarBg } : {}),
+      reactionId: msg.reactionId,
+      timestamp: now,
+    };
+
+    this.transport.broadcast({
+      type: 'player_reaction',
+      reaction,
+    });
+  }
+
   private startRound(): void {
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
@@ -427,8 +464,9 @@ export class OnlineRoomEngine {
     }
 
     const now = Date.now();
+    const countdownMs = 2250;
     const durationMs = this.config.timeLimitSeconds * 1000;
-    this.roundEndsAt = now + durationMs;
+    this.roundEndsAt = now + countdownMs + durationMs;
 
     this.emitRoomState();
 
@@ -442,7 +480,7 @@ export class OnlineRoomEngine {
       endsAt: this.roundEndsAt,
     });
 
-    this.transport.scheduleTimer('round', durationMs + 250, () => {
+    this.transport.scheduleTimer('round', countdownMs + durationMs + 250, () => {
       this.triggerRoundStop({
         reason: 'timeout',
         stoppedByName: null,

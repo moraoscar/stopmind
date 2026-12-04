@@ -7,8 +7,6 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
-import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import {
   collectWordsForAiValidation,
@@ -17,13 +15,25 @@ import {
   DEFAULT_SERVER_PORT,
   GameConfig,
   LetterDeck,
+  PlayerReactionEvent,
+  ReactionId,
   RoomSnapshot,
   RoundResults,
   scoreRoundLocal,
 } from '@stopmind/shared';
 import { isEmbeddedLanServerAvailable } from '../../modules/lan-server';
+import {
+  REACTION_COOLDOWN_MS,
+  REACTION_DISPLAY_MS,
+} from '../constants/reactions';
 import { EmbeddedHostEngine } from '../host/EmbeddedHostEngine';
 import { validateRoundViaBackend } from '../utils/apiValidator';
+import {
+  notifyLightTap,
+  notifyRoundStart,
+  notifyRoundStop,
+  preloadGameSounds,
+} from '../utils/gameFeedback';
 import { getWordHint } from '../utils/hintProvider';
 import {
   buildJoinQrPayload,
@@ -38,12 +48,17 @@ import {
   loadSavedAvatarBg,
   loadSavedAvatarId,
   loadSavedPlayerName,
+  loadSavedSoundEnabled,
+  loadSavedVibrationEnabled,
   savePlayerAvatarBgLocal,
   savePlayerAvatarLocal,
   savePlayerNameLocal,
+  saveSoundEnabledLocal,
+  saveVibrationEnabledLocal,
 } from '../utils/playerStorage';
 import {
   isAllowedRealtimeWsUrl,
+  isValidReactionEvent,
   isValidRoomSnapshot,
   isValidRoundResults,
   MAX_WS_INCOMING_BYTES,
@@ -64,6 +79,10 @@ interface GameContextValue {
   setPlayerAvatar: (avatarId: string) => void;
   playerAvatarBg: string;
   setPlayerAvatarBg: (avatarBg: string) => void;
+  soundEnabled: boolean;
+  setSoundEnabled: (enabled: boolean) => void;
+  vibrationEnabled: boolean;
+  setVibrationEnabled: (enabled: boolean) => void;
   serverUrl: string;
   setServerUrl: (url: string) => void;
   connectionStatus: ConnectionStatus;
@@ -93,6 +112,8 @@ interface GameContextValue {
   answers: Record<string, string>;
   hintsUsed: number;
   roundResults: RoundResults | null;
+  activeReactions: Record<string, PlayerReactionEvent>;
+  recentReactions: PlayerReactionEvent[];
 
   createLanRoom: (overrideUrl?: string) => Promise<boolean>;
   createOnlineRoom: () => Promise<boolean>;
@@ -106,6 +127,7 @@ interface GameContextValue {
     nameOverride?: string
   ) => Promise<boolean>;
   startGame: () => void;
+  completeRoundCountdown: () => void;
   setAnswer: (category: string, value: string) => void;
   requestHint: (category: string) => Promise<{
     word: string | null;
@@ -115,27 +137,13 @@ interface GameContextValue {
   pressStop: () => void;
   triggerLocalTimeout: () => void;
   nextRound: () => void;
+  sendReaction: (reactionId: ReactionId) => void;
   finishGame: () => void;
   playAgain: () => void;
   leaveGame: () => void;
 }
 
 const GameContext = createContext<GameContextValue | null>(null);
-
-function triggerHaptic(type: 'light' | 'success' | 'warning') {
-  if (Platform.OS === 'web') return;
-  try {
-    if (type === 'light') {
-      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } else if (type === 'success') {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } else {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
-    }
-  } catch {
-    // Ignore haptic errors on unsupported devices
-  }
-}
 
 export function GameProvider({ children }: { children: React.ReactNode }) {
   const [playerName, setPlayerNameState] = useState<string>(() =>
@@ -146,6 +154,12 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
   const [playerAvatarBg, setPlayerAvatarBgState] = useState<string>(() =>
     loadSavedAvatarBg()
+  );
+  const [soundEnabled, setSoundEnabledState] = useState<boolean>(() =>
+    loadSavedSoundEnabled()
+  );
+  const [vibrationEnabled, setVibrationEnabledState] = useState<boolean>(() =>
+    loadSavedVibrationEnabled()
   );
   const [serverUrl, setServerUrlState] = useState<string>(() =>
     getDefaultLanServerUrl()
@@ -170,8 +184,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [hintsUsed, setHintsUsed] = useState(0);
   const [roundResults, setRoundResults] = useState<RoundResults | null>(null);
+  const [activeReactions, setActiveReactions] = useState<
+    Record<string, PlayerReactionEvent>
+  >({});
+  const [recentReactions, setRecentReactions] = useState<PlayerReactionEvent[]>(
+    []
+  );
 
   const wsRef = useRef<WebSocket | null>(null);
+  const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
+  const lastLocalReactionAtRef = useRef(0);
   const embeddedHostRef = useRef<EmbeddedHostEngine | null>(null);
   const answersRef = useRef<Record<string, string>>({});
   const hintsUsedRef = useRef<number>(0);
@@ -179,6 +203,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const playerNameRef = useRef(playerName);
   const playerAvatarRef = useRef(playerAvatar);
   const playerAvatarBgRef = useRef(playerAvatarBg);
+  const soundEnabledRef = useRef(soundEnabled);
+  const vibrationEnabledRef = useRef(vibrationEnabled);
   const playerIdRef = useRef<string | null>(null);
   const roomRef = useRef<RoomSnapshot | null>(null);
   const connectionStatusRef = useRef<ConnectionStatus>(connectionStatus);
@@ -195,6 +221,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const localTotalScoreRef = useRef<number>(0);
   const localRoundRef = useRef<number>(0);
   const localLetterRef = useRef<string>('');
+  const pendingSoloCountdownRef = useRef(false);
 
   useEffect(() => {
     configRef.current = config;
@@ -213,6 +240,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [playerAvatarBg]);
 
   useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    vibrationEnabledRef.current = vibrationEnabled;
+  }, [vibrationEnabled]);
+
+  useEffect(() => {
+    preloadGameSounds();
+  }, []);
+
+  useEffect(() => {
     playerIdRef.current = playerId;
   }, [playerId]);
 
@@ -229,6 +268,43 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   }, [isRoundLocked]);
 
   const clearError = useCallback(() => setErrorMessage(null), []);
+
+  const clearReactions = useCallback(() => {
+    for (const timer of reactionTimersRef.current.values()) {
+      clearTimeout(timer);
+    }
+    reactionTimersRef.current.clear();
+    setActiveReactions({});
+    setRecentReactions([]);
+  }, []);
+
+  const handleIncomingReaction = useCallback((event: PlayerReactionEvent) => {
+    notifyLightTap(vibrationEnabledRef.current);
+
+    setActiveReactions((prev) => ({
+      ...prev,
+      [event.playerId]: event,
+    }));
+    setRecentReactions((prev) =>
+      [...prev.filter((r) => r.playerId !== event.playerId), event].slice(-3)
+    );
+
+    const prevTimer = reactionTimersRef.current.get(event.playerId);
+    if (prevTimer) {
+      clearTimeout(prevTimer);
+    }
+    const timer = setTimeout(() => {
+      reactionTimersRef.current.delete(event.playerId);
+      setActiveReactions((prev) => {
+        if (prev[event.playerId]?.id !== event.id) return prev;
+        const next = { ...prev };
+        delete next[event.playerId];
+        return next;
+      });
+      setRecentReactions((prev) => prev.filter((r) => r.id !== event.id));
+    }, REACTION_DISPLAY_MS);
+    reactionTimersRef.current.set(event.playerId, timer);
+  }, []);
 
   const setPlayerName = useCallback((name: string) => {
     setPlayerNameState(name);
@@ -254,6 +330,18 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     if (embeddedHostRef.current) {
       embeddedHostRef.current.updateHostAvatarBg(avatarBg);
     }
+  }, []);
+
+  const setSoundEnabled = useCallback((enabled: boolean) => {
+    setSoundEnabledState(enabled);
+    soundEnabledRef.current = enabled;
+    saveSoundEnabledLocal(enabled);
+  }, []);
+
+  const setVibrationEnabled = useCallback((enabled: boolean) => {
+    setVibrationEnabledState(enabled);
+    vibrationEnabledRef.current = enabled;
+    saveVibrationEnabledLocal(enabled);
   }, []);
 
   const setServerUrl = useCallback((url: string) => {
@@ -448,6 +536,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 roundResultsRef.current = null;
                 setRoundResults(null);
                 onResultsScreenRef.current = false;
+                clearReactions();
                 if (snapshot.hostId === playerIdRef.current) {
                   router.replace('/setup');
                 } else {
@@ -490,9 +579,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               stopBannerRef.current = null;
               setStopBanner(null);
               onResultsScreenRef.current = false;
+              pendingSoloCountdownRef.current = false;
+              clearReactions();
 
-              triggerHaptic('light');
-              router.replace('/play');
+              router.replace('/countdown');
               break;
             }
 
@@ -510,7 +600,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               const banner = { reason, stoppedByName };
               stopBannerRef.current = banner;
               setStopBanner(banner);
-              triggerHaptic('warning');
+              notifyRoundStop({
+                sound: soundEnabledRef.current,
+                vibration: vibrationEnabledRef.current,
+              });
 
               if (ws.readyState === WebSocket.OPEN) {
                 ws.send(
@@ -536,7 +629,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               setRoundEndsAt(null);
               setIsRoundLocked(true);
               isRoundLockedRef.current = true;
-              triggerHaptic('success');
+              notifyLightTap(vibrationEnabledRef.current);
 
               if (!alreadyOnResults) {
                 onResultsScreenRef.current = true;
@@ -551,6 +644,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                   }, 550);
                 }
               }
+              break;
+            }
+
+            case 'player_reaction': {
+              if (!isValidReactionEvent(msg.reaction)) {
+                return;
+              }
+              handleIncomingReaction(msg.reaction);
               break;
             }
 
@@ -622,7 +723,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         };
       });
     },
-    [closeSocket, stopEmbeddedHost]
+    [clearReactions, closeSocket, handleIncomingReaction, stopEmbeddedHost]
   );
 
   const createLanRoom = useCallback(
@@ -654,6 +755,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               roundResultsRef.current = null;
               setRoundResults(null);
               onResultsScreenRef.current = false;
+              clearReactions();
               router.replace('/setup');
             }
           },
@@ -674,8 +776,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             stopBannerRef.current = null;
             setStopBanner(null);
             onResultsScreenRef.current = false;
-            triggerHaptic('light');
-            router.replace('/play');
+            pendingSoloCountdownRef.current = false;
+            clearReactions();
+            router.replace('/countdown');
           },
           onForceStop: ({ reason, stoppedByName }) => {
             setIsRoundLocked(true);
@@ -683,7 +786,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             const banner = { reason, stoppedByName };
             stopBannerRef.current = banner;
             setStopBanner(banner);
-            triggerHaptic('warning');
+            notifyRoundStop({
+              sound: soundEnabledRef.current,
+              vibration: vibrationEnabledRef.current,
+            });
           },
           onRoundResults: (results) => {
             const alreadyOnResults = onResultsScreenRef.current;
@@ -693,7 +799,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             setRoundEndsAt(null);
             setIsRoundLocked(true);
             isRoundLockedRef.current = true;
-            triggerHaptic('success');
+            notifyLightTap(vibrationEnabledRef.current);
             if (!alreadyOnResults) {
               onResultsScreenRef.current = true;
               if (resultsNavTimerRef.current) {
@@ -707,6 +813,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 }, 550);
               }
             }
+          },
+          onPlayerReaction: (reaction) => {
+            handleIncomingReaction(reaction);
           },
         }, playerAvatarRef.current, playerAvatarBgRef.current);
 
@@ -744,7 +853,14 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         true
       );
     },
-    [closeSocket, openAndHandshake, serverUrl, stopEmbeddedHost]
+    [
+      clearReactions,
+      closeSocket,
+      handleIncomingReaction,
+      openAndHandshake,
+      serverUrl,
+      stopEmbeddedHost,
+    ]
   );
 
   const createOnlineRoom = useCallback(async (): Promise<boolean> => {
@@ -852,7 +968,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         clearTimeout(resultsNavTimerRef.current);
         resultsNavTimerRef.current = null;
       }
-      const cfg = configRef.current;
       const letter = pickLocalLetter();
       localRoundRef.current = roundNumber;
       localLetterRef.current = letter;
@@ -863,18 +978,36 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setHintsUsed(0);
       setCurrentRound(roundNumber);
       setCurrentLetter(letter);
-      setRoundEndsAt(Date.now() + cfg.timeLimitSeconds * 1000);
+      // Full timer starts right when the 3-2-1 countdown finishes
+      setRoundEndsAt(null);
+      pendingSoloCountdownRef.current = true;
       setIsRoundLocked(false);
       isRoundLockedRef.current = false;
       stopBannerRef.current = null;
       setStopBanner(null);
       onResultsScreenRef.current = false;
+      clearReactions();
 
-      triggerHaptic('light');
-      router.replace('/play');
+      router.replace('/countdown');
     },
-    [pickLocalLetter]
+    [clearReactions, pickLocalLetter]
   );
+
+  const completeRoundCountdown = useCallback(() => {
+    if (isRoundLockedRef.current) {
+      pendingSoloCountdownRef.current = false;
+      return;
+    }
+    if (pendingSoloCountdownRef.current) {
+      pendingSoloCountdownRef.current = false;
+      setRoundEndsAt(Date.now() + configRef.current.timeLimitSeconds * 1000);
+    }
+    notifyRoundStart({
+      sound: soundEnabledRef.current,
+      vibration: vibrationEnabledRef.current,
+    });
+    router.replace('/play');
+  }, []);
 
   const finishLocalRound = useCallback(async (reason: 'stop' | 'timeout') => {
     if (isRoundLockedRef.current) return;
@@ -888,7 +1021,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     };
     stopBannerRef.current = banner;
     setStopBanner(banner);
-    triggerHaptic('warning');
+    notifyRoundStop({
+      sound: soundEnabledRef.current,
+      vibration: vibrationEnabledRef.current,
+    });
 
     const cfg = configRef.current;
     const pId = 'local_player';
@@ -1061,7 +1197,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const nextHints = hintsUsedRef.current + 1;
       hintsUsedRef.current = nextHints;
       setHintsUsed(nextHints);
-      triggerHaptic('light');
+      notifyLightTap(vibrationEnabledRef.current);
 
       if (embeddedHostRef.current) {
         embeddedHostRef.current.syncHostDraft(nextAnswers, nextHints);
@@ -1107,7 +1243,6 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         reason: 'stop',
         stoppedByName: playerNameRef.current.trim() || 'Tú',
       });
-      triggerHaptic('warning');
       sendWs({
         type: 'press_stop',
         answers: answersRef.current,
@@ -1150,6 +1285,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
     startLocalRound(localRoundRef.current + 1);
   }, [sendWs, startLocalRound]);
+
+  const sendReaction = useCallback(
+    (reactionId: ReactionId) => {
+      const now = Date.now();
+      if (now - lastLocalReactionAtRef.current < REACTION_COOLDOWN_MS) {
+        return;
+      }
+      lastLocalReactionAtRef.current = now;
+
+      if (embeddedHostRef.current) {
+        embeddedHostRef.current.sendHostReaction(reactionId);
+        return;
+      }
+      if (connectionStatusRef.current === 'connected' && roomRef.current) {
+        sendWs({ type: 'send_reaction', reactionId });
+        return;
+      }
+
+      // Solo mode local feedback
+      const safeName = playerNameRef.current.trim() || 'Jugador';
+      handleIncomingReaction({
+        id: `rxn_local_${now}_${Math.random().toString(36).slice(2, 6)}`,
+        playerId: playerIdRef.current ?? 'local_player',
+        playerName: safeName,
+        avatarId: playerAvatarRef.current,
+        avatarBg: playerAvatarBgRef.current,
+        reactionId,
+        timestamp: now,
+      });
+    },
+    [handleIncomingReaction, sendWs]
+  );
 
   const finishGame = useCallback(() => {
     if (embeddedHostRef.current) {
@@ -1211,7 +1378,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const alreadyOnResults = onResultsScreenRef.current;
     roundResultsRef.current = finalResults;
     setRoundResults(finalResults);
-    triggerHaptic('success');
+    notifyLightTap(vibrationEnabledRef.current);
 
     if (!alreadyOnResults) {
       onResultsScreenRef.current = true;
@@ -1236,8 +1403,9 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     roundResultsRef.current = null;
     setRoundResults(null);
     onResultsScreenRef.current = false;
+    clearReactions();
     router.replace('/setup');
-  }, [sendWs]);
+  }, [clearReactions, sendWs]);
 
   const leaveGame = useCallback(() => {
     closeSocket();
@@ -1248,6 +1416,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     roundResultsRef.current = null;
     setRoundResults(null);
     onResultsScreenRef.current = false;
+    clearReactions();
     stopBannerRef.current = null;
     setStopBanner(null);
     setIsRoundLocked(false);
@@ -1258,7 +1427,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     hintsUsedRef.current = 0;
     setErrorMessage(null);
     router.replace('/');
-  }, [closeSocket, stopEmbeddedHost]);
+  }, [clearReactions, closeSocket, stopEmbeddedHost]);
 
   const isHost = useMemo(() => {
     if (isPhoneHost || connectionStatus === 'local' || !room) return true;
@@ -1291,6 +1460,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setPlayerAvatar,
       playerAvatarBg,
       setPlayerAvatarBg,
+      soundEnabled,
+      setSoundEnabled,
+      vibrationEnabled,
+      setVibrationEnabled,
       serverUrl,
       setServerUrl,
       connectionStatus,
@@ -1315,16 +1488,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       answers,
       hintsUsed,
       roundResults,
+      activeReactions,
+      recentReactions,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,
       joinOnlineRoom,
       startGame,
+      completeRoundCountdown,
       setAnswer,
       requestHint,
       pressStop,
       triggerLocalTimeout,
       nextRound,
+      sendReaction,
       finishGame,
       playAgain,
       leaveGame,
@@ -1336,6 +1513,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       setPlayerAvatar,
       playerAvatarBg,
       setPlayerAvatarBg,
+      soundEnabled,
+      setSoundEnabled,
+      vibrationEnabled,
+      setVibrationEnabled,
       serverUrl,
       setServerUrl,
       connectionStatus,
@@ -1360,16 +1541,20 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       answers,
       hintsUsed,
       roundResults,
+      activeReactions,
+      recentReactions,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,
       joinOnlineRoom,
       startGame,
+      completeRoundCountdown,
       setAnswer,
       requestHint,
       pressStop,
       triggerLocalTimeout,
       nextRound,
+      sendReaction,
       finishGame,
       playAgain,
       leaveGame,

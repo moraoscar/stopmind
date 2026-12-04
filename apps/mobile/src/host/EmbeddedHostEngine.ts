@@ -8,7 +8,10 @@ import {
   collectWordsForAiValidation,
   DEFAULT_SERVER_PORT,
   GameConfig,
+  isReactionId,
   LetterDeck,
+  PlayerReactionEvent,
+  ReactionId,
   RoomPhase,
   RoomSnapshot,
   RoundResults,
@@ -43,6 +46,7 @@ export interface EmbeddedHostCallbacks {
     stoppedByPlayerId: string | null;
   }) => void;
   onRoundResults: (results: RoundResults) => void;
+  onPlayerReaction?: (reaction: PlayerReactionEvent) => void;
 }
 
 interface InternalPlayer {
@@ -82,6 +86,7 @@ export class EmbeddedHostEngine {
 
   private players = new Map<string, InternalPlayer>();
   private clientToPlayerId = new Map<string, string>();
+  private lastReactionAt = new Map<string, number>();
 
   private currentRound = 0;
   private currentLetter = '';
@@ -170,6 +175,7 @@ export class EmbeddedHostEngine {
     }
     this.players.clear();
     this.clientToPlayerId.clear();
+    this.lastReactionAt.clear();
     this.lastRoundResults = null;
   }
 
@@ -220,6 +226,10 @@ export class EmbeddedHostEngine {
 
   pressHostStop(answers: Record<string, string>, hintsUsed?: number): void {
     this.handlePressStop(this.hostId, answers, hintsUsed);
+  }
+
+  sendHostReaction(reactionId: ReactionId): void {
+    this.handleReaction(this.hostId, reactionId);
   }
 
   nextRound(): void {
@@ -377,8 +387,9 @@ export class EmbeddedHostEngine {
     }
 
     const now = Date.now();
+    const countdownMs = 2250;
     const durationMs = this.config.timeLimitSeconds * 1000;
-    this.roundEndsAt = now + durationMs;
+    this.roundEndsAt = now + countdownMs + durationMs;
 
     this.emitRoomState();
 
@@ -403,7 +414,7 @@ export class EmbeddedHostEngine {
         stoppedByName: null,
         stoppedByPlayerId: null,
       });
-    }, durationMs + 150);
+    }, countdownMs + durationMs + 150);
   }
 
   private triggerRoundStop(params: {
@@ -733,6 +744,13 @@ export class EmbeddedHostEngine {
         break;
       }
 
+      case 'send_reaction': {
+        const playerId = this.clientToPlayerId.get(clientId);
+        if (!playerId) return;
+        this.handleReaction(playerId, msg.reactionId);
+        break;
+      }
+
       case 'leave_room': {
         this.handleClientDisconnected(clientId);
         break;
@@ -741,6 +759,34 @@ export class EmbeddedHostEngine {
       default:
         break;
     }
+  }
+
+  private handleReaction(playerId: string, rawReactionId: unknown): void {
+    if (this.phase !== 'results' && this.phase !== 'finished') return;
+    if (!isReactionId(rawReactionId)) return;
+    const player = this.players.get(playerId);
+    if (!player) return;
+
+    const now = Date.now();
+    const prevAt = this.lastReactionAt.get(playerId) ?? 0;
+    if (now - prevAt < 750) return;
+    this.lastReactionAt.set(playerId, now);
+
+    const reaction: PlayerReactionEvent = {
+      id: `rxn_${now}_${Math.random().toString(36).slice(2, 7)}`,
+      playerId: player.id,
+      playerName: player.name,
+      ...(player.avatarId ? { avatarId: player.avatarId } : {}),
+      ...(player.avatarBg ? { avatarBg: player.avatarBg } : {}),
+      reactionId: rawReactionId,
+      timestamp: now,
+    };
+
+    this.callbacks.onPlayerReaction?.(reaction);
+    this.broadcastToGuests({
+      type: 'player_reaction',
+      reaction,
+    });
   }
 
   private handleClientDisconnected(clientId: string): void {

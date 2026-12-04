@@ -12,6 +12,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 ## [Unreleased]
 
 ### Agregado
+- **Pantalla de cuenta regresiva `3… 2… 1…` + vibración y sonidos de partida (`countdown.tsx`, `expo-audio`, `gameFeedback.ts`, `playerStorage.ts`, `GameContext.tsx`, `index.tsx`, `results.tsx`)**:
+  - Nueva pantalla previa al inicio de cada ronda con el fondo de palabras desenfocadas y números grandes centrados (`3 → 2 → 1`) que se encogen con cada pulso (`countdown-tick.wav` + háptico ligero) manteniendo el tiempo completo de juego sincronizado en **Solo**, **Wi-Fi local** y **Online**.
+  - Al finalizar el conteo y arrancar la ronda, todos los teléfonos vibran con un patrón distintivo y reproducen el sonido de inicio (`round-start.wav`) para avisar al instante que el reloj comenzó a correr.
+  - Sonidos y vibración diferenciados al presionar **STOP / tiempo agotado** y fanfarria breve al celebrar el **1.er lugar** con confeti (respetando el interruptor de silencio del dispositivo y sin pausar música de fondo).
+  - Controles rápidos de **Sonido** y **Vibración** guardados localmente en el dispositivo desde la pantalla de inicio.
+- **Reacciones en vivo en la tabla de posiciones (`reactions.ts`, `LeaderboardReactionOverlay.tsx`, `GameContext.tsx`, `EmbeddedHostEngine.ts`, `roomEngine.ts`, `results.tsx`)**:
+  - Barra de 5 reacciones en la tabla de posiciones (**😄 Feliz**, **😢 Triste**, **🫣 Espiando**, **⏳ Apúrate** y **🎉 Celebración**) sincronizadas en tiempo real en **Wi-Fi local**, **Modo Online** y **Solo**, con validación estricta de lista blanca y protección anti-spam.
+  - Al reaccionar, la medalla de posición del jugador cambia con animación por el emoji durante ~3.8 segundos; además, si otro jugador tiene el scroll abajo leyendo el detalle por categoría, aparece una píldora flotante debajo del encabezado con el avatar, nombre y reacción para que nunca se la pierda.
 - **Riel lateral dedicado para iPhone Duo en iOS 27 (`iphoneDuo.ts`, `useIphoneDuoRail.ts`, `DuoSideRail.tsx`, `setup.tsx`, `play.tsx`, `results.tsx`)**:
   - Detecta de forma exclusiva el **iPhone Duo** cuando iOS 27 muestra la barra lateral vertical debajo de la hora y señal Wi-Fi (sin afectar iPhones tradicionales, iPad ni Android).
   - Mueve automáticamente los botones principales (**Jugar**, **Siguiente**, **STOP**, **Jugar de nuevo**, **Finalizar** e **Inicio**) a la columna lateral derecha al alcance del pulgar, liberando espacio vertical para las categorías, el teclado y los resultados.

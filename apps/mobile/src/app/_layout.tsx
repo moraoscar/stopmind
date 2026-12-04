@@ -56,6 +56,10 @@ export default function RootLayout() {
             <Stack.Screen name="index" />
             <Stack.Screen name="setup" />
             <Stack.Screen name="join" />
+            <Stack.Screen
+              name="countdown"
+              options={{ gestureEnabled: false, animation: 'fade' }}
+            />
             <Stack.Screen name="play" options={{ gestureEnabled: false }} />
             <Stack.Screen name="results" options={{ gestureEnabled: false }} />
           </Stack>

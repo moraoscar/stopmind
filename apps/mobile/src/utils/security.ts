@@ -1,4 +1,9 @@
-import type { RoomSnapshot, RoundResults } from '@stopmind/shared';
+import {
+  isReactionId,
+  type PlayerReactionEvent,
+  type RoomSnapshot,
+  type RoundResults,
+} from '@stopmind/shared';
 
 /**
  * Security & Resilience controls for STOPMind! Mobile
@@ -432,6 +437,40 @@ export function isValidRoundResults(value: unknown): value is RoundResults {
     return false;
   }
   if (!Array.isArray(obj.leaderboard) || obj.leaderboard.length > 32) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Module 6 & 7.2 — Runtime schema validator for PlayerReactionEvent received over WebSocket.
+ */
+export function isValidReactionEvent(
+  value: unknown
+): value is PlayerReactionEvent {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Record<string, unknown>;
+  if (typeof obj.id !== 'string' || obj.id.length === 0 || obj.id.length > 48) {
+    return false;
+  }
+  if (
+    typeof obj.playerId !== 'string' ||
+    obj.playerId.length === 0 ||
+    obj.playerId.length > 64
+  ) {
+    return false;
+  }
+  if (
+    typeof obj.playerName !== 'string' ||
+    obj.playerName.length === 0 ||
+    obj.playerName.length > 32
+  ) {
+    return false;
+  }
+  if (!isReactionId(obj.reactionId)) {
+    return false;
+  }
+  if (typeof obj.timestamp !== 'number' || !Number.isFinite(obj.timestamp)) {
     return false;
   }
   return true;

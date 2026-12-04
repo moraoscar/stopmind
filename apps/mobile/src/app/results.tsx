@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Alert,
   Platform,
@@ -12,7 +12,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ConfettiCelebration } from '../components/ConfettiCelebration';
 import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
+import {
+  AnimatedRankOrReactionBadge,
+  FloatingReactionToasts,
+} from '../components/LeaderboardReactionOverlay';
 import { PlayerAvatar } from '../components/PlayerAvatar';
+import { REACTION_OPTIONS } from '../constants/reactions';
 import { useGame } from '../context/GameContext';
 import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
@@ -28,6 +33,7 @@ import {
   buildCelebrationTriggerKey,
   shouldCelebrateFirstPlace,
 } from '../utils/celebration';
+import { notifyRoundWin } from '../utils/gameFeedback';
 import { recordCompletedMatchAndMaybeRequestReview } from '../utils/storeReview';
 
 function getReasonLabel(
@@ -58,6 +64,11 @@ export default function ResultsScreen() {
     roundResults,
     playerId,
     isHost,
+    soundEnabled,
+    vibrationEnabled,
+    activeReactions,
+    recentReactions,
+    sendReaction,
     nextRound,
     finishGame,
     playAgain,
@@ -65,8 +76,25 @@ export default function ResultsScreen() {
   } = useGame();
 
   const reviewTriggeredRef = useRef(false);
+  const winAlertKeyRef = useRef<string | null>(null);
+  const leaderboardBottomYRef = useRef(0);
+  const [isLeaderboardOffscreen, setIsLeaderboardOffscreen] = useState(false);
   const duoRail = useIphoneDuoRail();
   const isFinalRound = Boolean(roundResults?.isFinalRound);
+  const celebrateFirstPlace = shouldCelebrateFirstPlace(roundResults, playerId);
+  const celebrationKey = buildCelebrationTriggerKey(roundResults);
+
+  useEffect(() => {
+    if (
+      !celebrateFirstPlace ||
+      !celebrationKey ||
+      winAlertKeyRef.current === celebrationKey
+    ) {
+      return;
+    }
+    winAlertKeyRef.current = celebrationKey;
+    notifyRoundWin({ sound: soundEnabled, vibration: vibrationEnabled });
+  }, [celebrateFirstPlace, celebrationKey, soundEnabled, vibrationEnabled]);
 
   useEffect(() => {
     if (!isFinalRound || reviewTriggeredRef.current) return;
@@ -141,8 +169,6 @@ export default function ResultsScreen() {
       { text: 'Salir', style: 'destructive', onPress: leaveGame },
     ]);
   };
-  const celebrateFirstPlace = shouldCelebrateFirstPlace(roundResults, playerId);
-  const celebrationKey = buildCelebrationTriggerKey(roundResults);
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -175,10 +201,23 @@ export default function ResultsScreen() {
         </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
+      <View style={styles.contentWrap}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          scrollEventThrottle={32}
+          onScroll={(e) => {
+            const y = e.nativeEvent.contentOffset.y;
+            const threshold =
+              leaderboardBottomYRef.current > 0
+                ? leaderboardBottomYRef.current - 44
+                : 220;
+            const offscreen = y > threshold;
+            if (offscreen !== isLeaderboardOffscreen) {
+              setIsLeaderboardOffscreen(offscreen);
+            }
+          }}
+        >
         {/* Final Winner Celebration */}
         {roundResults.isFinalRound && primaryWinner && (
           <View style={styles.winnerBanner}>
@@ -244,7 +283,13 @@ export default function ResultsScreen() {
 
         {/* Leaderboard (multiplayer or final summary) */}
         {(isMultiplayer || roundResults.isFinalRound) && (
-          <View style={styles.card}>
+          <View
+            style={styles.card}
+            onLayout={(e) => {
+              leaderboardBottomYRef.current =
+                e.nativeEvent.layout.y + e.nativeEvent.layout.height;
+            }}
+          >
             <View style={styles.sectionHeader}>
               <Ionicons name="podium" size={18} color={COLORS.amber} />
               <Text style={styles.sectionTitle}>Tabla de posiciones</Text>
@@ -258,23 +303,10 @@ export default function ResultsScreen() {
                   key={entry.playerId}
                   style={[styles.rankRow, isMe && styles.rankRowMe]}
                 >
-                  <View
-                    style={[
-                      styles.rankNum,
-                      rank === 1 && styles.rankFirst,
-                      rank === 2 && styles.rankSecond,
-                      rank === 3 && styles.rankThird,
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.rankNumText,
-                        rank <= 3 && styles.rankNumTextMedal,
-                      ]}
-                    >
-                      {rank}
-                    </Text>
-                  </View>
+                  <AnimatedRankOrReactionBadge
+                    rank={rank}
+                    reaction={activeReactions[entry.playerId]}
+                  />
                   <PlayerAvatar
                     avatarId={entry.avatarId}
                     bgId={entry.avatarBg}
@@ -300,6 +332,28 @@ export default function ResultsScreen() {
                 </View>
               );
             })}
+
+            {/* Live Reaction Picker Bar */}
+            <View style={styles.reactionBar}>
+              <Text style={styles.reactionBarLabel}>Reaccionar</Text>
+              <View style={styles.reactionButtonsRow}>
+                {REACTION_OPTIONS.map((opt) => (
+                  <Pressable
+                    key={opt.id}
+                    onPress={() => sendReaction(opt.id)}
+                    style={({ pressed }) => [
+                      styles.reactionBtn,
+                      { backgroundColor: opt.tintBg, borderColor: opt.tintBorder },
+                      pressed && styles.reactionBtnPressed,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Enviar reacción ${opt.label}`}
+                  >
+                    <Text style={styles.reactionBtnEmoji}>{opt.emoji}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
           </View>
         )}
 
@@ -440,7 +494,16 @@ export default function ResultsScreen() {
             })}
           </View>
         )}
-      </ScrollView>
+        </ScrollView>
+
+        {/* Floating reactions pill below sticky header when scrolled past leaderboard */}
+        <FloatingReactionToasts
+          reactions={recentReactions}
+          visible={isLeaderboardOffscreen}
+          topOffset={10}
+          currentPlayerId={playerId}
+        />
+      </View>
 
       {/* Footer Actions (moved to side rail on iPhone Duo) */}
       {(!duoRail.isDuoRailActive || (!roundResults.isFinalRound && !isHost)) && (
@@ -597,6 +660,10 @@ const styles = StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,
+  },
+  contentWrap: {
+    flex: 1,
+    position: 'relative',
   },
   header: {
     flexDirection: 'row',
@@ -785,6 +852,44 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZES.lg,
     fontWeight: FONT_WEIGHTS.black,
     color: COLORS.ink,
+  },
+  reactionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SPACING.sm,
+    marginTop: SPACING.xs,
+    paddingTop: SPACING.md,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  reactionBarLabel: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.extrabold,
+    color: COLORS.inkMuted,
+    letterSpacing: LETTER_SPACING.wide,
+    textTransform: 'uppercase',
+  },
+  reactionButtonsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SPACING.xs + 2,
+  },
+  reactionBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reactionBtnPressed: {
+    transform: [{ scale: 0.88 }],
+    opacity: 0.85,
+  },
+  reactionBtnEmoji: {
+    fontSize: 20,
+    lineHeight: 23,
   },
   legendRow: {
     flexDirection: 'row',
