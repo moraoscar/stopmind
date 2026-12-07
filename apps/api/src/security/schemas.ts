@@ -59,6 +59,19 @@ export const DefineWordRequestSchema = z
   })
   .strict();
 
+export const KpiEventRequestSchema = z
+  .object({
+    event: z.enum([
+      'room_created_online',
+      'room_created_lan',
+      'game_started_solo',
+      'debate_started',
+      'debate_approved',
+      'debate_rejected',
+    ]),
+  })
+  .strict();
+
 // Zero-Trust deterministic schema for Gemini JSON output (OWASP LLM05 & API10)
 export const GeminiOutputSchema = z
   .object({

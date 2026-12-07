@@ -3,6 +3,7 @@ import {
   isValidRoomCode,
   MAX_MESSAGE_BYTES,
   OnlineRoomEngine,
+  reportKpiEventViaAwsApi,
   validateRoundViaAwsApi,
 } from './roomEngine';
 
@@ -116,6 +117,10 @@ export class StopMindRoomDO implements DurableObject {
         defineWord: async ({ category, word }) => {
           const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
           return defineWordViaAwsApi({ apiBaseUrl, category, word });
+        },
+        trackKpiEvent: (event) => {
+          const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
+          reportKpiEventViaAwsApi({ apiBaseUrl, event });
         },
       });
     }

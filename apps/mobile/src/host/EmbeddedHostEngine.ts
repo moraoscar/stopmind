@@ -27,6 +27,7 @@ import {
 } from '@stopmind/shared';
 import {
   fetchWordDefinitionViaBackend,
+  reportKpiEventViaBackend,
   validateRoundViaBackend,
 } from '../utils/apiValidator';
 import {
@@ -172,6 +173,7 @@ export class EmbeddedHostEngine {
 
     const snapshot = this.buildSnapshot();
     this.callbacks.onRoomState(snapshot);
+    reportKpiEventViaBackend('room_created_lan');
 
     return {
       playerId: this.hostId,
@@ -940,6 +942,7 @@ export class EmbeddedHostEngine {
     };
 
     this.emitDebateState();
+    reportKpiEventViaBackend('debate_started');
     if (this.debateTimer) clearTimeout(this.debateTimer);
     this.debateTimer = setTimeout(() => {
       this.debateTimer = null;
@@ -1051,6 +1054,9 @@ export class EmbeddedHostEngine {
     }
 
     this.emitDebateState();
+    reportKpiEventViaBackend(
+      outcome === 'rejected' ? 'debate_rejected' : 'debate_approved'
+    );
   }
 
   private clearActiveDebate(broadcastNull: boolean): void {

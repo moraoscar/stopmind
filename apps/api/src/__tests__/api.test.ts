@@ -5,6 +5,7 @@ import { encodeLogText, logAuditEvent } from '../security/logger';
 import { resetMemoryRateLimits } from '../security/rateLimit';
 import { clearMemoryCache, WORD_CACHE_PREFIX } from '../services/cache';
 import { SYSTEM_INSTRUCTION } from '../services/gemini';
+import { getMemoryKpiCounters, resetMemoryKpiCounters } from '../services/kpi';
 
 const mockSecrets = async () => ({
   geminiApiKey: 'test-key-never-logged',
@@ -292,4 +293,36 @@ test('POST /v1/define-word returns cached AI definition and blocks prompt inject
   assert.equal(geminiCalls, 1);
   assert.equal(body2.exists, true);
   assert.equal(body2.source, 'cache');
+});
+
+test('POST /v1/kpi-event records whitelisted zero-PII counters and rejects unknown events', async () => {
+  resetMemoryKpiCounters();
+  resetMemoryRateLimits();
+
+  const app = createApiApp({ secretsLoader: mockSecrets });
+
+  const invalidRes = await app.request('/v1/kpi-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'drop_table', extra: 'pii' }),
+  });
+  assert.equal(invalidRes.status, 400);
+
+  const okOnline = await app.request('/v1/kpi-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'room_created_online' }),
+  });
+  assert.equal(okOnline.status, 200);
+
+  const okDebate = await app.request('/v1/kpi-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'debate_rejected' }),
+  });
+  assert.equal(okDebate.status, 200);
+
+  const counters = getMemoryKpiCounters();
+  assert.equal(counters.roomsOnline, 1);
+  assert.equal(counters.debatesRejected, 1);
 });

@@ -2,6 +2,7 @@ import {
   ApiDefineWordResponse,
   ApiHintResponse,
   ApiValidateRoundResponse,
+  KpiEventName,
   makeValidationKey,
 } from '@stopmind/shared';
 import {
@@ -198,4 +199,26 @@ export async function fetchWordDefinitionViaBackend(params: {
     clearTimeout(timer);
     return null;
   }
+}
+
+/**
+ * Fire-and-forget anonymous aggregate KPI counter ping (0 PII, silent offline fallback).
+ */
+export function reportKpiEventViaBackend(event: KpiEventName): void {
+  const apiBase = getApiBaseUrl();
+  if (!apiBase) return;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2500);
+  void fetch(`${apiBase}/v1/kpi-event`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Client-Id': anonymousClientId,
+    },
+    body: JSON.stringify({ event }),
+    signal: controller.signal,
+  })
+    .catch(() => undefined)
+    .finally(() => clearTimeout(timer));
 }

@@ -12,6 +12,9 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 ## [Unreleased]
 
 ### Detalle técnico (Agregado)
+- **Panel CLI de KPIs (`npm run kpis`, `scripts/kpis.mjs`, `POST /v1/kpi-event`, `apps/api/src/services/kpi.ts`)**:
+  - Contadores atómicos anónimos en DynamoDB (`KPI#TOTAL` y `KPI#DAY#YYYY-MM-DD`, cero PII, \$0/mes) para salas creadas (Online, Wi-Fi local y Solo), rondas validadas, palabras válidas vs. inválidas, hits de caché, pistas, definiciones IA y debates (iniciados, aprobados y rechazados).
+  - Comando `npm run kpis` (con flags `--days=N`, `--no-logs` y `--json`) para consultar al instante totales, diccionario cacheado (`WORD_V2#`/`WORD#`/`DEF_V1#`) y actividad diaria en la terminal.
 - **Debate / votación de palabras en resultados (`DebateModal.tsx`, `setup.tsx`, `results.tsx`, `GameContext.tsx`, `EmbeddedHostEngine.ts`, `roomEngine.ts`, `scoring.ts`, `POST /v1/define-word`)**:
   - Nueva opción en la configuración previa del juego (**Permitir debatir palabras**, activa por defecto) para habilitar o deshabilitar los debates en la sala.
   - En la pantalla de resultados multijugador (**Wi-Fi local** y **Modo Online**), cualquier jugador puede pulsar **Debatir** sobre una palabra válida escrita por otro jugador.

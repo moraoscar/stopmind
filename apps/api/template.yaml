@@ -138,6 +138,12 @@ Resources:
             ApiId: !Ref StopMindHttpApi
             Path: /v1/define-word
             Method: POST
+        KpiEvent:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref StopMindHttpApi
+            Path: /v1/kpi-event
+            Method: POST
 
   # Optional $1 USD Monthly Budget Alert (Anti-Denial of Wallet protection)
   AntiDowBudget:

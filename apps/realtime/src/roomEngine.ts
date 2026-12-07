@@ -9,6 +9,7 @@ import {
   GameConfig,
   isDebateVoteChoice,
   isReactionId,
+  KpiEventName,
   LetterDeck,
   makeValidationKey,
   PlayerReactionEvent,
@@ -73,6 +74,7 @@ export interface RoomTransport {
     category: string;
     word: string;
   }) => Promise<{ definition: string; exists: boolean } | null>;
+  trackKpiEvent?: (event: KpiEventName) => void;
 }
 
 interface InternalPlayer {
@@ -279,6 +281,7 @@ export class OnlineRoomEngine {
       this.config = sanitizeConfig(msg.config as Partial<GameConfig>);
     }
 
+    const isNewRoom = !this.created;
     this.created = true;
     this.hostId = clientId;
     this.phase = 'lobby';
@@ -290,6 +293,10 @@ export class OnlineRoomEngine {
       totalScore: 0,
       filledCount: 0,
     });
+
+    if (isNewRoom) {
+      this.transport.trackKpiEvent?.('room_created_online');
+    }
 
     const snapshot = this.buildSnapshot();
     this.transport.sendTo(clientId, {
@@ -570,6 +577,7 @@ export class OnlineRoomEngine {
     };
 
     this.emitDebateState();
+    this.transport.trackKpiEvent?.('debate_started');
     this.transport.scheduleTimer('debate', DEBATE_DURATION_MS, () => {
       this.resolveActiveDebate();
     });
@@ -690,6 +698,9 @@ export class OnlineRoomEngine {
     }
 
     this.emitDebateState();
+    this.transport.trackKpiEvent?.(
+      outcome === 'rejected' ? 'debate_rejected' : 'debate_approved'
+    );
   }
 
   private clearActiveDebate(broadcastNull: boolean): void {
@@ -1114,4 +1125,20 @@ export async function defineWordViaAwsApi(params: {
     clearTimeout(timer);
     return null;
   }
+}
+
+export function reportKpiEventViaAwsApi(params: {
+  apiBaseUrl: string;
+  event: KpiEventName;
+}): void {
+  const base = params.apiBaseUrl.trim().replace(/\/+$/, '');
+  if (!base) return;
+  void fetch(`${base}/v1/kpi-event`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Client-Id': 'sm_cf_realtime',
+    },
+    body: JSON.stringify({ event: params.event }),
+  }).catch(() => undefined);
 }

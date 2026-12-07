@@ -12,6 +12,7 @@ import { checkRateLimit } from './security/rateLimit';
 import {
   DefineWordRequestSchema,
   HintRequestSchema,
+  KpiEventRequestSchema,
   MAX_PAYLOAD_BYTES,
   ValidateRoundRequestSchema,
 } from './security/schemas';
@@ -29,6 +30,7 @@ import {
   GeminiEvalItem,
   generateHintWithGemini,
 } from './services/gemini';
+import { mapKpiEventToCounters, recordKpiIncrements } from './services/kpi';
 
 export interface CreateAppOptions {
   secretsLoader?: () => Promise<RuntimeSecrets>;
@@ -273,6 +275,21 @@ export function createApiApp(options: CreateAppOptions = {}) {
         }
     );
 
+    const validCount = verdicts.filter((v) => v.valid).length;
+    const invalidCount = verdicts.length - validCount;
+
+    await recordKpiIncrements(
+      {
+        roundsValidated: 1,
+        wordsSubmitted: items.length,
+        wordsValid: validCount,
+        wordsInvalid: invalidCount,
+        wordsCacheHits: cachedMap.size,
+        wordsGeminiEvaluated: uncached.length,
+      },
+      dynamoTableName || undefined
+    );
+
     logAuditEvent({
       module: 'validate-round',
       action: 'ROUND_VALIDATED',
@@ -283,6 +300,8 @@ export function createApiApp(options: CreateAppOptions = {}) {
       pepper: secrets.logPepper,
       details: {
         totalItems: items.length,
+        validCount,
+        invalidCount,
         cacheHits: cachedMap.size,
         geminiQueried: uncached.length,
         usedAi,
@@ -334,6 +353,14 @@ export function createApiApp(options: CreateAppOptions = {}) {
       fetchImpl,
     });
 
+    await recordKpiIncrements(
+      {
+        hintsRequested: 1,
+        ...(word ? { hintsFound: 1 } : {}),
+      },
+      dynamoTableName || undefined
+    );
+
     return c.json({ word });
   });
 
@@ -379,6 +406,10 @@ export function createApiApp(options: CreateAppOptions = {}) {
       dynamoTableName || undefined
     );
     if (cached) {
+      await recordKpiIncrements(
+        { definitionsRequested: 1 },
+        dynamoTableName || undefined
+      );
       return c.json({
         definition: cached.definition,
         exists: cached.exists,
@@ -392,6 +423,11 @@ export function createApiApp(options: CreateAppOptions = {}) {
       apiKey: secrets.geminiApiKey,
       fetchImpl,
     });
+
+    await recordKpiIncrements(
+      { definitionsRequested: 1 },
+      dynamoTableName || undefined
+    );
 
     if (result) {
       await putCachedDefinition(
@@ -417,6 +453,50 @@ export function createApiApp(options: CreateAppOptions = {}) {
     }
 
     return c.json({ definition: null, exists: false });
+  });
+
+  // Anonymous zero-PII aggregate KPI event counter (rooms created, debates)
+  app.post('/v1/kpi-event', async (c) => {
+    const traceId = crypto.randomUUID();
+    const clientIp = getClientIp(c.req.raw.headers);
+    const clientId = c.req.header('x-client-id') ?? clientIp;
+    const secrets = await secretsLoader();
+
+    const rl = await checkRateLimit({
+      clientKey: `kpi:${clientIp}:${clientId}`,
+      pepper: secrets.logPepper,
+      limitPerMinute: Math.max(rateLimitPerMinute, 30),
+      tableName: dynamoTableName || undefined,
+    });
+
+    if (!rl.allowed) {
+      c.header('Retry-After', String(rl.retryAfterSeconds));
+      return c.json({ error: 'Too many requests', traceId }, 429);
+    }
+
+    const rawBodyText = await c.req.text();
+    if (Buffer.byteLength(rawBodyText, 'utf8') > MAX_PAYLOAD_BYTES) {
+      return c.json({ error: 'Payload too large', traceId }, 413);
+    }
+
+    let rawJson: unknown;
+    try {
+      rawJson = JSON.parse(rawBodyText);
+    } catch {
+      return c.json({ error: 'Invalid JSON payload', traceId }, 400);
+    }
+
+    const parsed = KpiEventRequestSchema.safeParse(rawJson);
+    if (!parsed.success) {
+      return c.json({ error: 'Invalid request parameters', traceId }, 400);
+    }
+
+    await recordKpiIncrements(
+      mapKpiEventToCounters(parsed.data.event),
+      dynamoTableName || undefined
+    );
+
+    return c.json({ ok: true });
   });
 
   return app;

@@ -29,7 +29,10 @@ import {
   REACTION_DISPLAY_MS,
 } from '../constants/reactions';
 import { EmbeddedHostEngine } from '../host/EmbeddedHostEngine';
-import { validateRoundViaBackend } from '../utils/apiValidator';
+import {
+  reportKpiEventViaBackend,
+  validateRoundViaBackend,
+} from '../utils/apiValidator';
 import {
   notifyLightTap,
   notifyRoundStart,
@@ -1194,6 +1197,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     roundResultsRef.current = null;
     setRoundResults(null);
     onResultsScreenRef.current = false;
+    reportKpiEventViaBackend('game_started_solo');
     startLocalRound(1);
   }, [sendWs, startLocalRound]);
 
