@@ -11,6 +11,20 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+---
+
+## [1.2.3] - 2026-12-08
+
+### Novedades para usuarios *(listo para App Store / Google Play)*
+```text
+¡Ahora tú y tus amigos también tienen la última palabra en STOPMind!
+
+• Nuevo modo Debatir en resultados: pon a votación cualquier palabra dudosa de otro jugador (con conteo en vivo). Quien escribió la palabra no puede votar y, si la sala la rechaza, pasa a 0 puntos para todos los que la escribieron.
+• Ayuda de definición en debates: cuando la revisión inteligente está activa, cualquier jugador puede consultar una definición breve visible para toda la sala antes de votar.
+• Nuevo interruptor "Permitir debatir palabras" en la configuración previa a la partida (activo por defecto).
+• Ortografía más estricta en español: se rechazan palabras mal escritas, manteniendo la tolerancia a tildes, mayúsculas y ñ/n.
+```
+
 ### Detalle técnico (Agregado)
 - **Panel CLI de KPIs (`npm run kpis`, `scripts/kpis.mjs`, `POST /v1/kpi-event`, `apps/api/src/services/kpi.ts`)**:
   - Contadores atómicos anónimos en DynamoDB (`KPI#TOTAL` y `KPI#DAY#YYYY-MM-DD`, cero PII, \$0/mes) para salas creadas (Online, Wi-Fi local y Solo), rondas validadas, palabras válidas vs. inválidas, hits de caché, pistas, definiciones IA y debates (iniciados, aprobados y rechazados).
