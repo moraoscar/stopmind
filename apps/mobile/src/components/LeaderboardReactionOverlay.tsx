@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -9,8 +9,10 @@ import {
 } from 'react-native';
 import { PlayerReactionEvent } from '@stopmind/shared';
 import { REACTION_MAP } from '../constants/reactions';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   RADII,
@@ -32,6 +34,8 @@ export function AnimatedRankOrReactionBadge({
   rank,
   reaction,
 }: AnimatedRankOrReactionBadgeProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [scale] = useState(() => new Animated.Value(1));
   const reactionKey = reaction?.id ?? null;
 
@@ -96,6 +100,9 @@ function FloatingReactionToastItem({
   event,
   isMe,
 }: FloatingReactionToastItemProps) {
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [anim] = useState(() => new Animated.Value(0));
   const opt = REACTION_MAP[event.reactionId];
 
@@ -134,7 +141,7 @@ function FloatingReactionToastItem({
       />
       <Text style={styles.toastName} numberOfLines={1}>
         {event.playerName}
-        {isMe ? ' (Tú)' : ''}
+        {isMe ? ` (${t('common.you')})` : ''}
       </Text>
       <View style={[styles.toastEmojiBubble, { backgroundColor: opt.tintBg }]}>
         <Text style={styles.toastEmoji}>{opt.emoji}</Text>
@@ -160,6 +167,8 @@ export function FloatingReactionToasts({
   topOffset,
   currentPlayerId,
 }: FloatingReactionToastsProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   if (!visible || reactions.length === 0) {
     return null;
   }
@@ -180,7 +189,8 @@ export function FloatingReactionToasts({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   rankNum: {
     width: 30,
     height: 30,

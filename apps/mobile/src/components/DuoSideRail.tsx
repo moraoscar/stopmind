@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   RADII,
@@ -46,6 +47,9 @@ export function DuoSideRail({
   avoidKeyboard = false,
 }: DuoSideRailProps) {
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const { colors } = useTheme();
+  const COLORS = colors;
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   useEffect(() => {
     if (!avoidKeyboard || !rail.isDuoRailActive) {
@@ -152,7 +156,8 @@ export function DuoSideRail({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   railContainer: {
     position: 'absolute',
     zIndex: 50,

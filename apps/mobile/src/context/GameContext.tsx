@@ -7,8 +7,10 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { AppState } from 'react-native';
 import { router } from 'expo-router';
 import {
+  buildRankedLeaderboard,
   collectWordsForAiValidation,
   ConnectionStatus,
   DebateVoteChoice,
@@ -40,6 +42,13 @@ import {
   preloadGameSounds,
 } from '../utils/gameFeedback';
 import { getWordHint } from '../utils/hintProvider';
+import {
+  BotRoundPlan,
+  createSoloBots,
+  generateBotRoundPlan,
+  getBotAnswersAtTime,
+  SoloBotProfile,
+} from '../utils/soloBotEngine';
 import {
   buildJoinQrPayload,
   buildOnlineRoomWsUrl,
@@ -92,6 +101,7 @@ interface GameContextValue {
   serverUrl: string;
   setServerUrl: (url: string) => void;
   connectionStatus: ConnectionStatus;
+  isReconnecting: boolean;
   roomMode: RoomMode;
   onlineAvailable: boolean;
   isPhoneHost: boolean;
@@ -121,6 +131,13 @@ interface GameContextValue {
   activeReactions: Record<string, PlayerReactionEvent>;
   recentReactions: PlayerReactionEvent[];
   activeDebate: WordDebateState | null;
+  soloBotProgress: {
+    id: string;
+    name: string;
+    avatarId: string;
+    avatarBg: string;
+    filledCount: number;
+  }[];
 
   createLanRoom: (overrideUrl?: string) => Promise<boolean>;
   createOnlineRoom: () => Promise<boolean>;
@@ -177,6 +194,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   );
   const [connectionStatus, setConnectionStatus] =
     useState<ConnectionStatus>('disconnected');
+  const [isReconnecting, setIsReconnecting] = useState(false);
   const [roomMode, setRoomMode] = useState<RoomMode>('lan');
   const [isPhoneHost, setIsPhoneHost] = useState(false);
   const onlineBaseUrl = getOnlineRealtimeBaseUrl();
@@ -202,8 +220,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     []
   );
   const [activeDebate, setActiveDebate] = useState<WordDebateState | null>(null);
+  const [soloBotProgress, setSoloBotProgress] = useState<
+    {
+      id: string;
+      name: string;
+      avatarId: string;
+      avatarBg: string;
+      filledCount: number;
+    }[]
+  >([]);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const reconnectSessionRef = useRef<{
+    wsUrl: string;
+    roomCode: string;
+    reconnectToken: string;
+  } | null>(null);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const reconnectAttemptRef = useRef(0);
+  const intentionalLeaveRef = useRef(false);
+  const openAndHandshakeRef = useRef<
+    | ((
+        rawUrl: string,
+        handshakePayload: Record<string, unknown>,
+        fallbackToLocal: boolean
+      ) => Promise<boolean>)
+    | null
+  >(null);
   const reactionTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   );
@@ -234,6 +277,28 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
   const localRoundRef = useRef<number>(0);
   const localLetterRef = useRef<string>('');
   const pendingSoloCountdownRef = useRef(false);
+  const soloBotsRef = useRef<SoloBotProfile[]>([]);
+  const soloBotScoresRef = useRef<Record<string, number>>({});
+  const soloBotPlansRef = useRef<BotRoundPlan[]>([]);
+  const soloRoundStartedAtRef = useRef<number>(0);
+  const soloBotTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearSoloBotTimers = useCallback(() => {
+    for (const t of soloBotTimersRef.current) {
+      clearTimeout(t);
+    }
+    soloBotTimersRef.current = [];
+  }, []);
+
+  const clearReconnectState = useCallback(() => {
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    reconnectAttemptRef.current = 0;
+    reconnectSessionRef.current = null;
+    setIsReconnecting(false);
+  }, []);
 
   useEffect(() => {
     configRef.current = config;
@@ -516,6 +581,26 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
               clearTimeout(connectTimeout);
               const joinedPlayerId = sanitizeDisplayText(msg.playerId, 64);
               const snapshot = msg.room;
+              const tokenFromServer =
+                typeof msg.reconnectToken === 'string'
+                  ? sanitizeDisplayText(msg.reconnectToken, 64)
+                  : typeof handshakePayload.reconnectToken === 'string'
+                    ? sanitizeDisplayText(handshakePayload.reconnectToken, 64)
+                    : '';
+              if (onlineAttempt && tokenFromServer) {
+                reconnectSessionRef.current = {
+                  wsUrl: url,
+                  roomCode: snapshot.roomCode,
+                  reconnectToken: tokenFromServer,
+                };
+              }
+              if (reconnectTimerRef.current) {
+                clearTimeout(reconnectTimerRef.current);
+                reconnectTimerRef.current = null;
+              }
+              reconnectAttemptRef.current = 0;
+              intentionalLeaveRef.current = false;
+              setIsReconnecting(false);
               setPlayerId(joinedPlayerId);
               setRoom(snapshot);
               setConfig(snapshot.config);
@@ -579,6 +664,33 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
                 : serverNow + durationSeconds * 1000;
               const clockOffset = Date.now() - serverNow;
               const localEndsAt = endsAtServer + clockOffset;
+              const isReconnect = msg.isReconnect === true;
+
+              if (isReconnect) {
+                const serverAnswers =
+                  msg.restoredAnswers &&
+                  typeof msg.restoredAnswers === 'object' &&
+                  !Array.isArray(msg.restoredAnswers)
+                    ? (msg.restoredAnswers as Record<string, string>)
+                    : {};
+                const mergedAnswers: Record<string, string> = {
+                  ...serverAnswers,
+                  ...answersRef.current,
+                };
+                answersRef.current = mergedAnswers;
+                setAnswers(mergedAnswers);
+                setCurrentRound(roundNumber);
+                setCurrentLetter(letter);
+                setRoundEndsAt(localEndsAt);
+                setIsRoundLocked(false);
+                isRoundLockedRef.current = false;
+                stopBannerRef.current = null;
+                setStopBanner(null);
+                onResultsScreenRef.current = false;
+                pendingSoloCountdownRef.current = false;
+                router.replace('/play');
+                break;
+              }
 
               answersRef.current = {};
               hintsUsedRef.current = 0;
@@ -762,15 +874,106 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
             resolve(false);
           } else if (wsRef.current === ws) {
             wsRef.current = null;
-            setConnectionStatus('disconnected');
-            setRoom(null);
-            setErrorMessage('Se perdió la conexión con el anfitrión.');
+            const session = reconnectSessionRef.current;
+            if (onlineAttempt && session && !intentionalLeaveRef.current) {
+              setConnectionStatus('connecting');
+              setIsReconnecting(true);
+              const scheduleNextAttempt = () => {
+                if (
+                  intentionalLeaveRef.current ||
+                  !reconnectSessionRef.current
+                ) {
+                  return;
+                }
+                const attempt = reconnectAttemptRef.current + 1;
+                if (attempt > 10) {
+                  clearReconnectState();
+                  setConnectionStatus('disconnected');
+                  setRoom(null);
+                  setErrorMessage('Se perdió la conexión con la sala online.');
+                  return;
+                }
+                reconnectAttemptRef.current = attempt;
+                const delayMs = Math.min(7000, 1000 * attempt);
+                reconnectTimerRef.current = setTimeout(() => {
+                  const activeSession = reconnectSessionRef.current;
+                  if (
+                    intentionalLeaveRef.current ||
+                    !activeSession ||
+                    !openAndHandshakeRef.current
+                  ) {
+                    return;
+                  }
+                  void openAndHandshakeRef
+                    .current(
+                      activeSession.wsUrl,
+                      {
+                        type: 'rejoin_room',
+                        roomCode: activeSession.roomCode,
+                        reconnectToken: activeSession.reconnectToken,
+                      },
+                      false
+                    )
+                    .then((ok) => {
+                      if (!ok && reconnectSessionRef.current && !intentionalLeaveRef.current) {
+                        scheduleNextAttempt();
+                      }
+                    });
+                }, delayMs);
+              };
+              scheduleNextAttempt();
+            } else {
+              setConnectionStatus('disconnected');
+              setRoom(null);
+              setErrorMessage('Se perdió la conexión con el anfitrión.');
+            }
           }
         };
       });
     },
-    [clearReactions, closeSocket, handleIncomingReaction, stopEmbeddedHost]
+    [
+      clearReactions,
+      clearReconnectState,
+      closeSocket,
+      handleIncomingReaction,
+      stopEmbeddedHost,
+    ]
   );
+
+  useEffect(() => {
+    openAndHandshakeRef.current = openAndHandshake;
+  }, [openAndHandshake]);
+
+  // Trigger an immediate reconnect check when the app returns to foreground
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const session = reconnectSessionRef.current;
+      if (
+        !session ||
+        intentionalLeaveRef.current ||
+        wsRef.current?.readyState === WebSocket.OPEN ||
+        wsRef.current?.readyState === WebSocket.CONNECTING
+      ) {
+        return;
+      }
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      setIsReconnecting(true);
+      void openAndHandshakeRef.current?.(
+        session.wsUrl,
+        {
+          type: 'rejoin_room',
+          roomCode: session.roomCode,
+          reconnectToken: session.reconnectToken,
+        },
+        false
+      );
+    });
+    return () => sub.remove();
+  }, []);
 
   const createLanRoom = useCallback(
     async (overrideUrl?: string): Promise<boolean> => {
@@ -931,6 +1134,8 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     const safeName = playerNameRef.current.trim() || 'Anfitrión';
     const roomCode = generateRandomRoomCode(4);
     const roomWsUrl = buildOnlineRoomWsUrl(roomCode, base);
+    const reconnectToken = `rt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    intentionalLeaveRef.current = false;
 
     return openAndHandshake(
       roomWsUrl,
@@ -940,6 +1145,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         playerName: safeName,
         avatarId: playerAvatarRef.current,
         avatarBg: playerAvatarBgRef.current,
+        reconnectToken,
         config: configRef.current,
       },
       false
@@ -959,6 +1165,10 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
         setPlayerNameState(cleaned);
         savePlayerNameLocal(cleaned);
       }
+      const reconnectToken = isOnlineWsUrl(wsUrl)
+        ? `rt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+        : undefined;
+      intentionalLeaveRef.current = false;
       return openAndHandshake(
         wsUrl,
         {
@@ -967,6 +1177,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           playerName: safeName,
           avatarId: playerAvatarRef.current,
           avatarBg: playerAvatarBgRef.current,
+          ...(reconnectToken ? { reconnectToken } : {}),
         },
         false
       );
@@ -1049,6 +1260,166 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     [clearReactions, pickLocalLetter]
   );
 
+  const finishLocalRound = useCallback(
+    async (
+      reason: 'stop' | 'timeout',
+      stoppedByOverride?: { id: string; name: string }
+    ) => {
+      if (isRoundLockedRef.current) return;
+      isRoundLockedRef.current = true;
+      setIsRoundLocked(true);
+      clearSoloBotTimers();
+
+      const safeName = playerNameRef.current.trim() || 'Jugador';
+      const stopperName =
+        reason === 'stop' ? (stoppedByOverride?.name ?? safeName) : null;
+      const stopperId =
+        reason === 'stop' ? (stoppedByOverride?.id ?? 'local_player') : null;
+      const banner = {
+        reason,
+        stoppedByName: stopperName,
+      };
+      stopBannerRef.current = banner;
+      setStopBanner(banner);
+      notifyRoundStop({
+        sound: soundEnabledRef.current,
+        vibration: vibrationEnabledRef.current,
+      });
+
+      const cfg = configRef.current;
+      const pId = 'local_player';
+      const activeBots = soloBotsRef.current;
+      const playersList = [
+        { id: pId, name: safeName },
+        ...activeBots.map((b) => ({ id: b.id, name: b.name })),
+      ];
+
+      const elapsedMs = Math.max(0, Date.now() - soloRoundStartedAtRef.current);
+      const snapshotAnswers: Record<string, Record<string, string>> = {
+        [pId]: { ...answersRef.current },
+      };
+      for (const bot of activeBots) {
+        const plan = soloBotPlansRef.current.find((p) => p.botId === bot.id);
+        if (plan) {
+          snapshotAnswers[bot.id] =
+            stoppedByOverride?.id === bot.id
+              ? { ...plan.answers }
+              : getBotAnswersAtTime(plan, elapsedMs);
+        } else {
+          snapshotAnswers[bot.id] = {};
+        }
+      }
+
+      let aiVerdicts:
+        | Map<string, { valid: boolean; reason?: string }>
+        | undefined;
+      let usedAi = false;
+
+      if (cfg.aiValidation) {
+        const items = collectWordsForAiValidation({
+          categories: cfg.categories,
+          letter: localLetterRef.current,
+          validateLetter: cfg.validateLetter,
+          disallowSameWordAcrossCategories:
+            cfg.disallowSameWordAcrossCategories,
+          players: playersList,
+          answersByPlayer: snapshotAnswers,
+        });
+        if (items.length > 0) {
+          const aiRes = await validateRoundViaBackend({
+            items,
+            lang: cfg.language ?? 'es',
+          });
+          aiVerdicts = aiRes.verdicts;
+          usedAi = aiRes.usedAi;
+        }
+      }
+
+      const hintPoints =
+        cfg.hintsEnabled &&
+        (cfg.hintPenaltyMode === 'points' || cfg.hintPenaltyMode === 'both')
+          ? cfg.hintPenaltyPoints
+          : 0;
+
+      const { categoryResults, roundScores, hintPenalties } = scoreRoundLocal({
+        categories: cfg.categories,
+        letter: localLetterRef.current,
+        validateLetter: cfg.validateLetter,
+        disallowSameWordAcrossCategories: cfg.disallowSameWordAcrossCategories,
+        players: playersList,
+        answersByPlayer: snapshotAnswers,
+        aiVerdicts,
+        hintsUsedByPlayer: { [pId]: hintsUsedRef.current },
+        hintPenaltyPoints: hintPoints,
+      });
+
+      const earned = roundScores[pId] ?? 0;
+      localTotalScoreRef.current += earned;
+      for (const bot of activeBots) {
+        soloBotScoresRef.current[bot.id] =
+          (soloBotScoresRef.current[bot.id] ?? 0) + (roundScores[bot.id] ?? 0);
+      }
+
+      const roundNumber = localRoundRef.current;
+      const isFinalRound = roundNumber >= cfg.totalRounds;
+
+      const leaderboard = buildRankedLeaderboard({
+        entries: [
+          {
+            playerId: pId,
+            playerName: safeName,
+            avatarId: playerAvatarRef.current,
+            avatarBg: playerAvatarBgRef.current,
+            roundScore: earned,
+            totalScore: localTotalScoreRef.current,
+            hintsUsed: hintsUsedRef.current,
+            hintPenalty: hintPenalties[pId] ?? 0,
+            isHost: true,
+          },
+          ...activeBots.map((bot) => ({
+            playerId: bot.id,
+            playerName: bot.name,
+            avatarId: bot.avatarId,
+            avatarBg: bot.avatarBg,
+            roundScore: roundScores[bot.id] ?? 0,
+            totalScore: soloBotScoresRef.current[bot.id] ?? 0,
+            hintsUsed: 0,
+            hintPenalty: 0,
+            isHost: false,
+          })),
+        ],
+        stopReason: reason,
+        stoppedByPlayerId: stopperId,
+      });
+
+      const results: RoundResults = {
+        roundNumber,
+        totalRounds: cfg.totalRounds,
+        letter: localLetterRef.current,
+        stopReason: reason,
+        stoppedByName: stopperName,
+        stoppedByPlayerId: stopperId,
+        categoryResults,
+        roundScores,
+        leaderboard,
+        isFinalRound,
+        validatedBy: usedAi ? 'gemini' : 'local',
+      };
+
+      roundResultsRef.current = results;
+      setRoundResults(results);
+      setRoundEndsAt(null);
+      onResultsScreenRef.current = true;
+      if (resultsNavTimerRef.current) {
+        clearTimeout(resultsNavTimerRef.current);
+      }
+      resultsNavTimerRef.current = setTimeout(() => {
+        router.replace('/results');
+      }, 450);
+    },
+    [clearSoloBotTimers]
+  );
+
   const completeRoundCountdown = useCallback(() => {
     if (isRoundLockedRef.current) {
       pendingSoloCountdownRef.current = false;
@@ -1056,119 +1427,75 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
     if (pendingSoloCountdownRef.current) {
       pendingSoloCountdownRef.current = false;
-      setRoundEndsAt(Date.now() + configRef.current.timeLimitSeconds * 1000);
+      const now = Date.now();
+      soloRoundStartedAtRef.current = now;
+      setRoundEndsAt(now + configRef.current.timeLimitSeconds * 1000);
+
+      // Schedule Solo vs. Bot live progress & realistic STOP triggers
+      clearSoloBotTimers();
+      const activeBots = soloBotsRef.current;
+      if (activeBots.length > 0) {
+        const cfg = configRef.current;
+        const plans = activeBots.map((bot) =>
+          generateBotRoundPlan({
+            bot,
+            categories: cfg.categories,
+            letter: localLetterRef.current,
+            timeLimitSeconds: cfg.timeLimitSeconds,
+            lang: cfg.language ?? 'es',
+            disallowSameWordAcrossCategories:
+              cfg.disallowSameWordAcrossCategories,
+          })
+        );
+        soloBotPlansRef.current = plans;
+        setSoloBotProgress(
+          activeBots.map((b) => ({
+            id: b.id,
+            name: b.name,
+            avatarId: b.avatarId,
+            avatarBg: b.avatarBg,
+            filledCount: 0,
+          }))
+        );
+
+        for (const plan of plans) {
+          plan.steps.forEach((step, idx) => {
+            const t = setTimeout(() => {
+              if (isRoundLockedRef.current) return;
+              setSoloBotProgress((prev) =>
+                prev.map((item) =>
+                  item.id === plan.botId
+                    ? { ...item, filledCount: idx + 1 }
+                    : item
+                )
+              );
+            }, step.delayMs);
+            soloBotTimersRef.current.push(t);
+          });
+
+          if (plan.stopAtMs !== null) {
+            const stopTimer = setTimeout(() => {
+              if (!isRoundLockedRef.current) {
+                void finishLocalRound('stop', {
+                  id: plan.botId,
+                  name: plan.botName,
+                });
+              }
+            }, plan.stopAtMs);
+            soloBotTimersRef.current.push(stopTimer);
+          }
+        }
+      } else {
+        soloBotPlansRef.current = [];
+        setSoloBotProgress([]);
+      }
     }
     notifyRoundStart({
       sound: soundEnabledRef.current,
       vibration: vibrationEnabledRef.current,
     });
     router.replace('/play');
-  }, []);
-
-  const finishLocalRound = useCallback(async (reason: 'stop' | 'timeout') => {
-    if (isRoundLockedRef.current) return;
-    isRoundLockedRef.current = true;
-    setIsRoundLocked(true);
-
-    const safeName = playerNameRef.current.trim() || 'Jugador';
-    const banner = {
-      reason,
-      stoppedByName: reason === 'stop' ? safeName : null,
-    };
-    stopBannerRef.current = banner;
-    setStopBanner(banner);
-    notifyRoundStop({
-      sound: soundEnabledRef.current,
-      vibration: vibrationEnabledRef.current,
-    });
-
-    const cfg = configRef.current;
-    const pId = 'local_player';
-    const playersList = [{ id: pId, name: safeName }];
-    const snapshotAnswers = { [pId]: { ...answersRef.current } };
-
-    let aiVerdicts: Map<string, { valid: boolean; reason?: string }> | undefined;
-    let usedAi = false;
-
-    if (cfg.aiValidation) {
-      const items = collectWordsForAiValidation({
-        categories: cfg.categories,
-        letter: localLetterRef.current,
-        validateLetter: cfg.validateLetter,
-        disallowSameWordAcrossCategories: cfg.disallowSameWordAcrossCategories,
-        players: playersList,
-        answersByPlayer: snapshotAnswers,
-      });
-      if (items.length > 0) {
-        const aiRes = await validateRoundViaBackend({ items });
-        aiVerdicts = aiRes.verdicts;
-        usedAi = aiRes.usedAi;
-      }
-    }
-
-    const hintPoints =
-      cfg.hintsEnabled &&
-      (cfg.hintPenaltyMode === 'points' || cfg.hintPenaltyMode === 'both')
-        ? cfg.hintPenaltyPoints
-        : 0;
-
-    const { categoryResults, roundScores, hintPenalties } = scoreRoundLocal({
-      categories: cfg.categories,
-      letter: localLetterRef.current,
-      validateLetter: cfg.validateLetter,
-      disallowSameWordAcrossCategories: cfg.disallowSameWordAcrossCategories,
-      players: playersList,
-      answersByPlayer: snapshotAnswers,
-      aiVerdicts,
-      hintsUsedByPlayer: { [pId]: hintsUsedRef.current },
-      hintPenaltyPoints: hintPoints,
-    });
-
-    const earned = roundScores[pId] ?? 0;
-    localTotalScoreRef.current += earned;
-    const roundNumber = localRoundRef.current;
-    const isFinalRound = roundNumber >= cfg.totalRounds;
-
-    const results: RoundResults = {
-      roundNumber,
-      totalRounds: cfg.totalRounds,
-      letter: localLetterRef.current,
-      stopReason: reason,
-      stoppedByName: reason === 'stop' ? safeName : null,
-      stoppedByPlayerId: reason === 'stop' ? pId : null,
-      categoryResults,
-      roundScores,
-      leaderboard: [
-        {
-          playerId: pId,
-          playerName: safeName,
-          avatarId: playerAvatarRef.current,
-          avatarBg: playerAvatarBgRef.current,
-          roundScore: earned,
-          totalScore: localTotalScoreRef.current,
-          hintsUsed: hintsUsedRef.current,
-          hintPenalty: hintPenalties[pId] ?? 0,
-          isHost: true,
-          rank: 1,
-          stoppedRound: reason === 'stop',
-          wonTiebreak: false,
-        },
-      ],
-      isFinalRound,
-      validatedBy: usedAi ? 'gemini' : 'local',
-    };
-
-    roundResultsRef.current = results;
-    setRoundResults(results);
-    setRoundEndsAt(null);
-    onResultsScreenRef.current = true;
-    if (resultsNavTimerRef.current) {
-      clearTimeout(resultsNavTimerRef.current);
-    }
-    resultsNavTimerRef.current = setTimeout(() => {
-      router.replace('/results');
-    }, 450);
-  }, []);
+  }, [clearSoloBotTimers, finishLocalRound]);
 
   const startGame = useCallback(() => {
     const cfg = configRef.current;
@@ -1181,25 +1508,66 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    if (embeddedHostRef.current) {
+    const humanPlayersInRoom = roomRef.current?.players.length ?? 1;
+    const playSoloWithBots = Boolean(cfg.soloBotEnabled) && humanPlayersInRoom <= 1;
+
+    if (!playSoloWithBots && embeddedHostRef.current) {
       embeddedHostRef.current.startGame(cfg);
       return;
     }
 
-    if (connectionStatusRef.current === 'connected' && roomRef.current) {
+    if (!playSoloWithBots && connectionStatusRef.current === 'connected' && roomRef.current) {
       sendWs({ type: 'start_game', config: cfg });
       return;
+    }
+
+    if (playSoloWithBots) {
+      closeSocket();
+      stopEmbeddedHost();
+      clearReconnectState();
+      setRoom(null);
     }
 
     setConnectionStatus('local');
     setPlayerId('local_player');
     localTotalScoreRef.current = 0;
+    clearSoloBotTimers();
+    if (cfg.soloBotEnabled) {
+      const bots = createSoloBots(
+        cfg.soloBotCount ?? 1,
+        cfg.soloBotDifficulty ?? 'medium',
+        cfg.language ?? 'es'
+      );
+      soloBotsRef.current = bots;
+      soloBotScoresRef.current = Object.fromEntries(bots.map((b) => [b.id, 0]));
+      setSoloBotProgress(
+        bots.map((b) => ({
+          id: b.id,
+          name: b.name,
+          avatarId: b.avatarId,
+          avatarBg: b.avatarBg,
+          filledCount: 0,
+        }))
+      );
+    } else {
+      soloBotsRef.current = [];
+      soloBotScoresRef.current = {};
+      soloBotPlansRef.current = [];
+      setSoloBotProgress([]);
+    }
     roundResultsRef.current = null;
     setRoundResults(null);
     onResultsScreenRef.current = false;
     reportKpiEventViaBackend('game_started_solo');
     startLocalRound(1);
-  }, [sendWs, startLocalRound]);
+  }, [
+    clearReconnectState,
+    clearSoloBotTimers,
+    closeSocket,
+    sendWs,
+    startLocalRound,
+    stopEmbeddedHost,
+  ]);
 
   const setAnswer = useCallback(
     (category: string, value: string) => {
@@ -1242,6 +1610,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       const word = await getWordHint({
         category,
         letter,
+        lang: activeCfg.language ?? 'es',
         currentValue: answersRef.current[category] ?? '',
       });
 
@@ -1432,6 +1801,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     }
 
     // Solo mode early finish: lock active round and display final summary with accumulated points
+    clearSoloBotTimers();
     if (resultsNavTimerRef.current) {
       clearTimeout(resultsNavTimerRef.current);
       resultsNavTimerRef.current = null;
@@ -1444,6 +1814,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
 
     const safeName = playerNameRef.current.trim() || 'Jugador';
     const prevResults = roundResultsRef.current;
+    const activeBots = soloBotsRef.current;
     const finalResults: RoundResults = prevResults
       ? {
           ...prevResults,
@@ -1457,23 +1828,38 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
           stoppedByName: null,
           stoppedByPlayerId: null,
           categoryResults: [],
-          roundScores: { local_player: 0 },
-          leaderboard: [
-            {
-              playerId: 'local_player',
-              playerName: safeName,
-              avatarId: playerAvatarRef.current,
-              avatarBg: playerAvatarBgRef.current,
-              roundScore: 0,
-              totalScore: localTotalScoreRef.current,
-              hintsUsed: 0,
-              hintPenalty: 0,
-              isHost: true,
-              rank: 1,
-              stoppedRound: false,
-              wonTiebreak: false,
-            },
-          ],
+          roundScores: {
+            local_player: 0,
+            ...Object.fromEntries(activeBots.map((b) => [b.id, 0])),
+          },
+          leaderboard: buildRankedLeaderboard({
+            entries: [
+              {
+                playerId: 'local_player',
+                playerName: safeName,
+                avatarId: playerAvatarRef.current,
+                avatarBg: playerAvatarBgRef.current,
+                roundScore: 0,
+                totalScore: localTotalScoreRef.current,
+                hintsUsed: 0,
+                hintPenalty: 0,
+                isHost: true,
+              },
+              ...activeBots.map((b) => ({
+                playerId: b.id,
+                playerName: b.name,
+                avatarId: b.avatarId,
+                avatarBg: b.avatarBg,
+                roundScore: 0,
+                totalScore: soloBotScoresRef.current[b.id] ?? 0,
+                hintsUsed: 0,
+                hintPenalty: 0,
+                isHost: false,
+              })),
+            ],
+            stopReason: 'timeout',
+            stoppedByPlayerId: null,
+          }),
           isFinalRound: true,
           validatedBy: 'local',
         };
@@ -1487,7 +1873,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       onResultsScreenRef.current = true;
       router.replace('/results');
     }
-  }, [sendWs]);
+  }, [clearSoloBotTimers, sendWs]);
 
   const playAgain = useCallback(() => {
     if (embeddedHostRef.current) {
@@ -1498,6 +1884,11 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       sendWs({ type: 'play_again' });
       return;
     }
+    clearSoloBotTimers();
+    soloBotsRef.current = [];
+    soloBotScoresRef.current = {};
+    soloBotPlansRef.current = [];
+    setSoloBotProgress([]);
     stopBannerRef.current = null;
     setStopBanner(null);
     setIsRoundLocked(false);
@@ -1509,9 +1900,23 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     onResultsScreenRef.current = false;
     clearReactions();
     router.replace('/setup');
-  }, [clearReactions, sendWs]);
+  }, [clearReactions, clearSoloBotTimers, sendWs]);
 
   const leaveGame = useCallback(() => {
+    intentionalLeaveRef.current = true;
+    clearReconnectState();
+    clearSoloBotTimers();
+    soloBotsRef.current = [];
+    soloBotScoresRef.current = {};
+    soloBotPlansRef.current = [];
+    setSoloBotProgress([]);
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify({ type: 'leave_room' }));
+      } catch {
+        // ignore closed socket
+      }
+    }
     closeSocket();
     stopEmbeddedHost();
     setConnectionStatus('disconnected');
@@ -1532,7 +1937,13 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
     hintsUsedRef.current = 0;
     setErrorMessage(null);
     router.replace('/');
-  }, [clearReactions, closeSocket, stopEmbeddedHost]);
+  }, [
+    clearReactions,
+    clearReconnectState,
+    clearSoloBotTimers,
+    closeSocket,
+    stopEmbeddedHost,
+  ]);
 
   const isHost = useMemo(() => {
     if (isPhoneHost || connectionStatus === 'local' || !room) return true;
@@ -1572,6 +1983,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       serverUrl,
       setServerUrl,
       connectionStatus,
+      isReconnecting,
       roomMode,
       onlineAvailable,
       isPhoneHost,
@@ -1596,6 +2008,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       activeReactions,
       recentReactions,
       activeDebate,
+      soloBotProgress,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,
@@ -1630,6 +2043,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       serverUrl,
       setServerUrl,
       connectionStatus,
+      isReconnecting,
       roomMode,
       onlineAvailable,
       isPhoneHost,
@@ -1654,6 +2068,7 @@ export function GameProvider({ children }: { children: React.ReactNode }) {
       activeReactions,
       recentReactions,
       activeDebate,
+      soloBotProgress,
       createLanRoom,
       createOnlineRoom,
       joinLanRoom,

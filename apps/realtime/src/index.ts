@@ -61,10 +61,7 @@ function generateRoomCode(): string {
 export class StopMindRoomDO implements DurableObject {
   private readonly env: Env;
   private readonly sockets = new Map<string, WebSocket>();
-  private readonly timers = new Map<
-    'round' | 'finalize' | 'debate',
-    ReturnType<typeof setTimeout>
-  >();
+  private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private engine: OnlineRoomEngine | null = null;
   private seq = 0;
 
@@ -110,13 +107,13 @@ export class StopMindRoomDO implements DurableObject {
             this.timers.delete(key);
           }
         },
-        validateWords: async (items) => {
+        validateWords: async (items, lang) => {
           const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
-          return validateRoundViaAwsApi({ apiBaseUrl, items });
+          return validateRoundViaAwsApi({ apiBaseUrl, items, lang });
         },
-        defineWord: async ({ category, word }) => {
+        defineWord: async ({ category, word, lang }) => {
           const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';
-          return defineWordViaAwsApi({ apiBaseUrl, category, word });
+          return defineWordViaAwsApi({ apiBaseUrl, category, word, lang });
         },
         trackKpiEvent: (event) => {
           const apiBaseUrl = this.env.VALIDATION_API_URL ?? '';

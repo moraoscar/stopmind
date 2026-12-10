@@ -2,6 +2,7 @@ import {
   ApiDefineWordResponse,
   ApiHintResponse,
   ApiValidateRoundResponse,
+  AppLanguage,
   KpiEventName,
   makeValidationKey,
 } from '@stopmind/shared';
@@ -49,10 +50,12 @@ function getApiBaseUrl(): string {
  */
 export async function validateRoundViaBackend(params: {
   items: WordCheckItem[];
+  lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{ verdicts: Map<string, WordVerdict>; usedAi: boolean }> {
-  const { items, timeoutMs = 7000 } = params;
+  const { items, lang = 'es', timeoutMs = 7000 } = params;
   const verdicts = new Map<string, WordVerdict>();
+  const cachePrefix = lang === 'es' ? '' : `${lang}::`;
 
   const apiBase = getApiBaseUrl();
   if (!apiBase || items.length === 0) {
@@ -62,7 +65,7 @@ export async function validateRoundViaBackend(params: {
   const uncached: WordCheckItem[] = [];
   const seen = new Set<string>();
   for (const item of items) {
-    const cached = localVerdictCache.get(item.key);
+    const cached = localVerdictCache.get(`${cachePrefix}${item.key}`);
     if (cached) {
       verdicts.set(item.key, cached);
       continue;
@@ -88,6 +91,7 @@ export async function validateRoundViaBackend(params: {
         'X-Client-Id': anonymousClientId,
       },
       body: JSON.stringify({
+        lang,
         items: uncached.slice(0, 20).map((item, id) => ({
           id,
           category: item.category,
@@ -116,7 +120,7 @@ export async function validateRoundViaBackend(params: {
           reason: sanitizedReason,
         };
         const key = makeValidationKey(original.category, original.word);
-        localVerdictCache.set(key, verdict);
+        localVerdictCache.set(`${cachePrefix}${key}`, verdict);
         verdicts.set(key, verdict);
       }
       return { verdicts, usedAi: Boolean(data.usedAi) || verdicts.size > 0 };
@@ -133,9 +137,10 @@ export async function validateRoundViaBackend(params: {
 export async function fetchHintViaBackend(params: {
   category: string;
   letter: string;
+  lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<string | null> {
-  const { category, letter, timeoutMs = 3000 } = params;
+  const { category, letter, lang = 'es', timeoutMs = 3000 } = params;
   const apiBase = getApiBaseUrl();
   if (!apiBase) return null;
 
@@ -151,6 +156,7 @@ export async function fetchHintViaBackend(params: {
       body: JSON.stringify({
         category,
         letter: letter.toUpperCase(),
+        lang,
       }),
       signal: controller.signal,
     });
@@ -168,9 +174,10 @@ export async function fetchHintViaBackend(params: {
 export async function fetchWordDefinitionViaBackend(params: {
   category: string;
   word: string;
+  lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{ definition: string; exists: boolean } | null> {
-  const { category, word, timeoutMs = 6000 } = params;
+  const { category, word, lang = 'es', timeoutMs = 6000 } = params;
   const apiBase = getApiBaseUrl();
   if (!apiBase) return null;
 
@@ -183,7 +190,7 @@ export async function fetchWordDefinitionViaBackend(params: {
         'Content-Type': 'application/json',
         'X-Client-Id': anonymousClientId,
       },
-      body: JSON.stringify({ category, word }),
+      body: JSON.stringify({ category, word, lang }),
       signal: controller.signal,
     });
     clearTimeout(timer);

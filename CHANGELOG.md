@@ -11,6 +11,32 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Novedades para usuarios *(borrador listo para v1.3.0 en App Store / Google Play)*
+```text
+¡STOPMind! da un gran salto en la versión 1.3.0!
+
+• Ahora disponible en Español, Inglés y Portugués: elige tu idioma desde la pantalla de inicio (con categorías, alfabetos y revisión inteligente adaptados).
+• Nuevo Modo Oscuro de alto contraste (Claro, Oscuro o Automático según tu dispositivo).
+• Modo Solo vs. Bot: reta de 1 a 3 bots sin internet en dificultad Fácil, Medio o Difícil.
+• Reconexión automática en salas Online: si cambias de app o pierdes señal un momento, recuperas tu lugar, tus respuestas y tu puntaje sin salir de la partida.
+• Compartir Podio: genera y comparte una tarjeta visual del podio final directo en WhatsApp o redes.
+• Nueva opción "Ruleta animada de letra" en configuración (desactivada por defecto) para añadir suspenso durante el 3…2…1… sin dar ventaja previa.
+```
+
+### Detalle técnico (Agregado)
+- **Modo Oscuro (`ThemeContext.tsx`, `tokens.ts`, `playerStorage.ts`, `app.json`)**:
+  - Nueva paleta oscura Midnight Navy + Slate con contraste WCAG AA+ y selector `Auto / Claro / Oscuro` en Inicio (`userInterfaceStyle: "automatic"`).
+- **Multi-idioma ES / EN / PT (`translations.ts`, `I18nContext.tsx`, `wordBank.ts`, `packages/shared`, `apps/api`, `apps/realtime`)**:
+  - Selector `ES / EN / PT` en Inicio, diccionarios offline de pistas/bot en los 3 idiomas, y soporte `lang: 'es' | 'en' | 'pt'` retrocompatible en `/v1/validate-round`, `/v1/hint` y `/v1/define-word` con claves de caché aisladas por idioma.
+- **Reconexión automática Online (`roomEngine.ts`, `GameContext.tsx`, `play.tsx`, `results.tsx`)**:
+  - Ventana de gracia de 60 s en Durable Objects con `reconnectToken`, rehidratación de ronda/respuestas/resultados/debate vía `rejoin_room`, backoff automático y reconexión inmediata al volver a primer plano (`AppState`).
+- **Modo Solo vs. Bot (`soloBotEngine.ts`, `setup.tsx`, `play.tsx`, `GameContext.tsx`)**:
+  - De 1 a 3 rivales offline (`Fácil` / `Medio` / `Difícil`) con progreso en vivo, tiempos realistas de STOP y respeto de la regla anti-repetición entre categorías.
+- **Compartir Podio (`SharePodiumCard.tsx`, `results.tsx`)**:
+  - Tarjeta visual 4:5 capturada en PNG (`react-native-view-shot` + `expo-sharing`) con respaldo automático a texto en web o entornos sin módulo nativo.
+- **Ruleta animada de letra opcional (`countdown.tsx`, `setup.tsx`, `packages/shared`)**:
+  - Interruptor `letterRoulette` (`false` por defecto): gira letras al azar durante el conteo `3…2…1…` y revela la letra real justo al arrancar la ronda.
+
 ---
 
 ## [1.2.3] - 2026-12-08

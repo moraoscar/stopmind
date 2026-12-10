@@ -1,6 +1,7 @@
 import {
   ApiDefineWordResponse,
   ApiValidateRoundResponse,
+  AppLanguage,
   applyDebateRejectionToResults,
   areWordsSimilar,
   buildRankedLeaderboard,
@@ -25,8 +26,16 @@ import {
 export const MAX_PLAYERS_PER_ROOM = 16;
 export const MAX_MESSAGE_BYTES = 16 * 1024;
 export const DEBATE_DURATION_MS = 45_000;
+export const RECONNECT_GRACE_MS = 60_000;
 const ROOM_CODE_REGEX = /^[A-Z0-9]{4,6}$/;
 const AVATAR_ID_REGEX = /^[a-z0-9_]{2,24}$/;
+const RECONNECT_TOKEN_REGEX = /^[a-zA-Z0-9_-]{8,64}$/;
+
+export function sanitizeReconnectToken(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const cleaned = raw.trim();
+  return RECONNECT_TOKEN_REGEX.test(cleaned) ? cleaned : undefined;
+}
 
 export function isValidRoomCode(code: string): boolean {
   return ROOM_CODE_REGEX.test(code);
@@ -58,14 +67,11 @@ export function sanitizePlayerName(raw: unknown, fallback = 'Jugador'): string {
 export interface RoomTransport {
   sendTo(clientId: string, payload: Record<string, unknown>): void;
   broadcast(payload: Record<string, unknown>): void;
-  scheduleTimer(
-    key: 'round' | 'finalize' | 'debate',
-    delayMs: number,
-    fn: () => void
-  ): void;
-  clearTimer(key: 'round' | 'finalize' | 'debate'): void;
+  scheduleTimer(key: string, delayMs: number, fn: () => void): void;
+  clearTimer(key: string): void;
   validateWords?: (
-    items: { key: string; category: string; word: string; letter: string }[]
+    items: { key: string; category: string; word: string; letter: string }[],
+    lang?: AppLanguage
   ) => Promise<{
     verdicts: Map<string, { valid: boolean; reason?: string }>;
     usedAi: boolean;
@@ -73,6 +79,7 @@ export interface RoomTransport {
   defineWord?: (params: {
     category: string;
     word: string;
+    lang?: AppLanguage;
   }) => Promise<{ definition: string; exists: boolean } | null>;
   trackKpiEvent?: (event: KpiEventName) => void;
 }
@@ -84,6 +91,8 @@ interface InternalPlayer {
   avatarBg?: string;
   totalScore: number;
   filledCount: number;
+  connected: boolean;
+  reconnectToken?: string;
 }
 
 /**
@@ -99,6 +108,8 @@ export class OnlineRoomEngine {
   private phase: RoomPhase = 'lobby';
   private config: GameConfig = { ...DEFAULT_CONFIG };
   private players = new Map<string, InternalPlayer>();
+  private socketToPlayerId = new Map<string, string>();
+  private playerIdToSocket = new Map<string, string>();
   private lastReactionAt = new Map<string, number>();
 
   private currentRound = 0;
@@ -147,6 +158,8 @@ export class OnlineRoomEngine {
       return;
     }
 
+    const playerId = this.socketToPlayerId.get(clientId) ?? clientId;
+
     switch (msg.type) {
       case 'create_room':
         this.handleCreateRoom(clientId, msg);
@@ -154,44 +167,47 @@ export class OnlineRoomEngine {
       case 'join_room':
         this.handleJoinRoom(clientId, msg);
         break;
+      case 'rejoin_room':
+        this.handleRejoinRoom(clientId, msg);
+        break;
       case 'update_config':
-        this.handleUpdateConfig(clientId, msg);
+        this.handleUpdateConfig(playerId, msg);
         break;
       case 'start_game':
-        this.handleStartGame(clientId, msg);
+        this.handleStartGame(playerId, msg);
         break;
       case 'sync_draft':
-        this.handleDraft(clientId, msg);
+        this.handleDraft(playerId, msg);
         break;
       case 'press_stop':
-        this.handlePressStop(clientId, msg);
+        this.handlePressStop(playerId, msg);
         break;
       case 'submit_answers':
-        this.handleSubmitAnswers(clientId, msg);
+        this.handleSubmitAnswers(playerId, msg);
         break;
       case 'next_round':
-        this.handleNextRound(clientId);
+        this.handleNextRound(playerId);
         break;
       case 'finish_game':
-        this.handleFinishGame(clientId);
+        this.handleFinishGame(playerId);
         break;
       case 'play_again':
-        this.handlePlayAgain(clientId);
+        this.handlePlayAgain(playerId);
         break;
       case 'send_reaction':
-        this.handleSendReaction(clientId, msg);
+        this.handleSendReaction(playerId, msg);
         break;
       case 'start_debate':
-        this.handleStartDebate(clientId, msg);
+        this.handleStartDebate(playerId, msg);
         break;
       case 'cast_debate_vote':
-        this.handleCastDebateVote(clientId, msg);
+        this.handleCastDebateVote(playerId, msg);
         break;
       case 'request_debate_definition':
-        void this.handleRequestDebateDefinition(clientId, msg);
+        void this.handleRequestDebateDefinition(playerId, msg);
         break;
       case 'leave_room':
-        this.handleDisconnect(clientId);
+        this.removePlayerImmediately(playerId);
         break;
       default:
         break;
@@ -199,17 +215,73 @@ export class OnlineRoomEngine {
   }
 
   handleDisconnect(clientId: string): void {
-    if (!this.players.has(clientId)) return;
-    this.players.delete(clientId);
-    this.submittedPlayers.delete(clientId);
+    const playerId = this.socketToPlayerId.get(clientId) ?? clientId;
+    this.socketToPlayerId.delete(clientId);
+
+    const player = this.players.get(playerId);
+    if (!player) return;
+
+    // Ignore stale close if a newer socket has already reclaimed this player
+    const activeSocket = this.playerIdToSocket.get(playerId);
+    if (activeSocket && activeSocket !== clientId) return;
+    this.playerIdToSocket.delete(playerId);
+
+    // Players without a reconnectToken (legacy clients) are removed immediately
+    if (!player.reconnectToken) {
+      this.removePlayerImmediately(playerId);
+      return;
+    }
+
+    // Hold slot for 60s grace window so the player can seamlessly auto-reconnect
+    player.connected = false;
+    this.emitRoomState();
+
+    const connectedCount = this.getConnectedPlayerCount();
+    if (
+      this.phase === 'scoring' &&
+      !this.finalizing &&
+      connectedCount > 0 &&
+      this.submittedPlayers.size >= connectedCount
+    ) {
+      void this.finalizeRound();
+    }
+
+    this.transport.scheduleTimer(`grace:${playerId}`, RECONNECT_GRACE_MS, () => {
+      const current = this.players.get(playerId);
+      if (current && !current.connected) {
+        this.removePlayerImmediately(playerId);
+      }
+    });
+  }
+
+  private getConnectedPlayerCount(): number {
+    let count = 0;
+    for (const p of this.players.values()) {
+      if (p.connected) count += 1;
+    }
+    return count;
+  }
+
+  private removePlayerImmediately(playerId: string): void {
+    this.transport.clearTimer(`grace:${playerId}`);
+    const activeSocket = this.playerIdToSocket.get(playerId);
+    if (activeSocket) {
+      this.socketToPlayerId.delete(activeSocket);
+      this.playerIdToSocket.delete(playerId);
+    }
+
+    if (!this.players.has(playerId)) return;
+    this.players.delete(playerId);
+    this.submittedPlayers.delete(playerId);
 
     if (this.players.size === 0) {
       this.resetRoom();
       return;
     }
 
-    if (this.hostId === clientId) {
-      const nextHost = this.players.keys().next().value;
+    if (this.hostId === playerId) {
+      const nextConnected = [...this.players.values()].find((p) => p.connected);
+      const nextHost = nextConnected?.id ?? this.players.keys().next().value;
       this.hostId = nextHost ?? null;
     }
 
@@ -217,8 +289,8 @@ export class OnlineRoomEngine {
 
     if (this.activeDebate && this.activeDebate.status === 'voting') {
       this.activeDebate.eligibleVoterIds =
-        this.activeDebate.eligibleVoterIds.filter((id) => id !== clientId);
-      delete this.activeDebate.votes[clientId];
+        this.activeDebate.eligibleVoterIds.filter((id) => id !== playerId);
+      delete this.activeDebate.votes[playerId];
       if (this.activeDebate.eligibleVoterIds.length === 0) {
         this.clearActiveDebate(true);
       } else if (
@@ -232,10 +304,12 @@ export class OnlineRoomEngine {
       }
     }
 
+    const connectedCount = this.getConnectedPlayerCount();
     if (
       this.phase === 'scoring' &&
       !this.finalizing &&
-      this.submittedPlayers.size >= this.players.size
+      (this.submittedPlayers.size >= this.players.size ||
+        (connectedCount > 0 && this.submittedPlayers.size >= connectedCount))
     ) {
       void this.finalizeRound();
     }
@@ -245,6 +319,9 @@ export class OnlineRoomEngine {
     this.transport.clearTimer('round');
     this.transport.clearTimer('finalize');
     this.transport.clearTimer('debate');
+    for (const pid of this.players.keys()) {
+      this.transport.clearTimer(`grace:${pid}`);
+    }
     this.created = false;
     this.hostId = null;
     this.phase = 'lobby';
@@ -262,6 +339,8 @@ export class OnlineRoomEngine {
     this.lastRoundResults = null;
     this.activeDebate = null;
     this.debatedKeys.clear();
+    this.socketToPlayerId.clear();
+    this.playerIdToSocket.clear();
     this.lastReactionAt.clear();
   }
 
@@ -277,6 +356,7 @@ export class OnlineRoomEngine {
     const name = sanitizePlayerName(msg.playerName, 'Anfitrión');
     const avatarId = sanitizeAvatarId(msg.avatarId);
     const avatarBg = sanitizeAvatarBg(msg.avatarBg);
+    const reconnectToken = sanitizeReconnectToken(msg.reconnectToken);
     if (msg.config && typeof msg.config === 'object') {
       this.config = sanitizeConfig(msg.config as Partial<GameConfig>);
     }
@@ -292,7 +372,11 @@ export class OnlineRoomEngine {
       avatarBg,
       totalScore: 0,
       filledCount: 0,
+      connected: true,
+      reconnectToken,
     });
+    this.socketToPlayerId.set(clientId, clientId);
+    this.playerIdToSocket.set(clientId, clientId);
 
     if (isNewRoom) {
       this.transport.trackKpiEvent?.('room_created_online');
@@ -302,6 +386,7 @@ export class OnlineRoomEngine {
     this.transport.sendTo(clientId, {
       type: 'joined',
       playerId: clientId,
+      ...(reconnectToken ? { reconnectToken } : {}),
       room: snapshot,
     });
     this.emitRoomState();
@@ -326,6 +411,16 @@ export class OnlineRoomEngine {
         message: `El código "${reqCode}" no coincide con esta sala.`,
       });
       return;
+    }
+
+    const reconnectToken = sanitizeReconnectToken(msg.reconnectToken);
+    if (reconnectToken) {
+      for (const existingPlayer of this.players.values()) {
+        if (existingPlayer.reconnectToken === reconnectToken) {
+          this.rebindReconnectedPlayer(clientId, existingPlayer);
+          return;
+        }
+      }
     }
 
     if (this.phase !== 'lobby' && !this.players.has(clientId)) {
@@ -355,14 +450,103 @@ export class OnlineRoomEngine {
       avatarBg: avatarBg ?? existing?.avatarBg,
       totalScore: existing?.totalScore ?? 0,
       filledCount: existing?.filledCount ?? 0,
+      connected: true,
+      reconnectToken: reconnectToken ?? existing?.reconnectToken,
     });
+    this.socketToPlayerId.set(clientId, clientId);
+    this.playerIdToSocket.set(clientId, clientId);
 
     const snapshot = this.buildSnapshot();
     this.transport.sendTo(clientId, {
       type: 'joined',
       playerId: clientId,
+      ...(reconnectToken ? { reconnectToken } : {}),
       room: snapshot,
     });
+    this.emitRoomState();
+  }
+
+  private handleRejoinRoom(
+    clientId: string,
+    msg: Record<string, unknown>
+  ): void {
+    const token = sanitizeReconnectToken(msg.reconnectToken);
+    if (!this.created || !token) {
+      this.transport.sendTo(clientId, {
+        type: 'error',
+        message: 'La sesión expiró. Vuelve a unirte con el código de la sala.',
+      });
+      return;
+    }
+
+    for (const player of this.players.values()) {
+      if (player.reconnectToken === token) {
+        this.rebindReconnectedPlayer(clientId, player);
+        return;
+      }
+    }
+
+    this.transport.sendTo(clientId, {
+      type: 'error',
+      message: 'No se pudo recuperar tu lugar en la sala.',
+    });
+  }
+
+  private rebindReconnectedPlayer(
+    clientId: string,
+    player: InternalPlayer
+  ): void {
+    this.transport.clearTimer(`grace:${player.id}`);
+    const prevSocket = this.playerIdToSocket.get(player.id);
+    if (prevSocket && prevSocket !== clientId) {
+      this.socketToPlayerId.delete(prevSocket);
+    }
+    this.socketToPlayerId.set(clientId, player.id);
+    this.playerIdToSocket.set(player.id, clientId);
+    player.connected = true;
+
+    const snapshot = this.buildSnapshot();
+    this.transport.sendTo(clientId, {
+      type: 'joined',
+      playerId: player.id,
+      reconnectToken: player.reconnectToken,
+      reconnected: true,
+      room: snapshot,
+    });
+
+    if (this.phase === 'playing' && this.roundEndsAt) {
+      this.transport.sendTo(clientId, {
+        type: 'round_started',
+        roundNumber: this.currentRound,
+        totalRounds: this.config.totalRounds,
+        letter: this.currentLetter,
+        durationSeconds: this.config.timeLimitSeconds,
+        serverNow: Date.now(),
+        endsAt: this.roundEndsAt,
+        isReconnect: true,
+        restoredAnswers: this.roundAnswers[player.id] ?? {},
+      });
+    } else if (
+      (this.phase === 'results' || this.phase === 'finished') &&
+      this.lastRoundResults
+    ) {
+      this.transport.sendTo(clientId, {
+        type: 'round_results',
+        results: this.lastRoundResults,
+      });
+    }
+
+    if (this.activeDebate) {
+      this.transport.sendTo(clientId, {
+        type: 'debate_state',
+        debate: {
+          ...this.activeDebate,
+          votes: { ...this.activeDebate.votes },
+          serverNow: Date.now(),
+        },
+      });
+    }
+
     this.emitRoomState();
   }
 
@@ -630,7 +814,11 @@ export class OnlineRoomEngine {
     this.emitDebateState();
 
     try {
-      const res = await this.transport.defineWord({ category, word });
+      const res = await this.transport.defineWord({
+        category,
+        word,
+        lang: this.config.language ?? 'es',
+      });
       if (!this.activeDebate || this.activeDebate.id !== debateId) return;
       this.activeDebate.definitionLoading = false;
       if (res && res.definition) {
@@ -916,7 +1104,10 @@ export class OnlineRoomEngine {
       });
       if (items.length > 0) {
         try {
-          const aiRes = await this.transport.validateWords(items);
+          const aiRes = await this.transport.validateWords(
+            items,
+            this.config.language ?? 'es'
+          );
           aiVerdicts = aiRes.verdicts;
           usedAi = aiRes.usedAi;
         } catch {
@@ -1017,7 +1208,7 @@ export class OnlineRoomEngine {
         isHost: p.id === this.hostId,
         totalScore: p.totalScore,
         filledCount: p.filledCount,
-        connected: true,
+        connected: p.connected,
       })),
     };
   }
@@ -1033,12 +1224,13 @@ export class OnlineRoomEngine {
 export async function validateRoundViaAwsApi(params: {
   apiBaseUrl: string;
   items: { key: string; category: string; word: string; letter: string }[];
+  lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{
   verdicts: Map<string, { valid: boolean; reason?: string }>;
   usedAi: boolean;
 }> {
-  const { apiBaseUrl, items, timeoutMs = 5500 } = params;
+  const { apiBaseUrl, items, lang = 'es', timeoutMs = 5500 } = params;
   const verdicts = new Map<string, { valid: boolean; reason?: string }>();
   const base = apiBaseUrl.trim().replace(/\/+$/, '');
   if (!base || items.length === 0) {
@@ -1056,6 +1248,7 @@ export async function validateRoundViaAwsApi(params: {
         'X-Client-Id': 'sm_cf_realtime',
       },
       body: JSON.stringify({
+        lang,
         items: items.slice(0, 20).map((item, id) => ({
           id,
           category: item.category,
@@ -1092,9 +1285,10 @@ export async function defineWordViaAwsApi(params: {
   apiBaseUrl: string;
   category: string;
   word: string;
+  lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{ definition: string; exists: boolean } | null> {
-  const { apiBaseUrl, category, word, timeoutMs = 6000 } = params;
+  const { apiBaseUrl, category, word, lang = 'es', timeoutMs = 6000 } = params;
   const base = apiBaseUrl.trim().replace(/\/+$/, '');
   if (!base) return null;
 
@@ -1108,7 +1302,7 @@ export async function defineWordViaAwsApi(params: {
         'Content-Type': 'application/json',
         'X-Client-Id': 'sm_cf_realtime',
       },
-      body: JSON.stringify({ category, word }),
+      body: JSON.stringify({ category, word, lang }),
       signal: controller.signal,
     });
     clearTimeout(timer);

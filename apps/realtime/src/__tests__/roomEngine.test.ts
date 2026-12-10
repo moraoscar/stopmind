@@ -546,3 +546,90 @@ test('start_debate is ignored when debateEnabled is false in room config', async
   );
   assert.equal(broadcasts.length, beforeDebate);
 });
+
+test('Online auto-reconnection holds player slot for 60s grace window, restores answers & score, and removes on grace timeout', async () => {
+  const { transport, sentByClient, broadcasts, timers } = createMockTransport();
+  const engine = new OnlineRoomEngine('REC1', transport);
+
+  engine.handleMessage(
+    'sock_host_1',
+    JSON.stringify({
+      type: 'create_room',
+      playerName: 'Oscar',
+      reconnectToken: 'tok_host_abcdef1234',
+      config: {
+        categories: ['Nombre', 'Animal'],
+        allowedLetters: ['M'],
+        timeLimitSeconds: 60,
+        totalRounds: 2,
+        validateLetter: true,
+        aiValidation: false,
+      },
+    })
+  );
+  engine.handleMessage(
+    'sock_guest_1',
+    JSON.stringify({
+      type: 'join_room',
+      roomCode: 'REC1',
+      playerName: 'Sofía',
+      reconnectToken: 'tok_guest_98765432',
+    })
+  );
+
+  engine.handleMessage('sock_host_1', JSON.stringify({ type: 'start_game' }));
+  engine.handleMessage(
+    'sock_guest_1',
+    JSON.stringify({
+      type: 'sync_draft',
+      answers: { Nombre: 'María', Animal: 'Mono' },
+      hintsUsed: 0,
+    })
+  );
+
+  // Guest drops connection unexpectedly -> stays in room as connected: false with grace timer
+  engine.handleDisconnect('sock_guest_1');
+  assert.equal(engine.playerCount, 2);
+  assert.ok(timers.has('grace:sock_guest_1'), 'Expected 60s grace timer');
+
+  const stateWhileOffline = broadcasts
+    .filter((b) => b.type === 'room_state')
+    .at(-1)?.room as { players: { id: string; connected: boolean }[] };
+  assert.equal(
+    stateWhileOffline.players.find((p) => p.id === 'sock_guest_1')?.connected,
+    false
+  );
+
+  // Guest reconnects on a NEW socket with reconnectToken -> reclaims playerId & restored answers!
+  engine.handleMessage(
+    'sock_guest_2',
+    JSON.stringify({
+      type: 'rejoin_room',
+      roomCode: 'REC1',
+      reconnectToken: 'tok_guest_98765432',
+    })
+  );
+  assert.equal(timers.has('grace:sock_guest_1'), false);
+
+  const rejoinMsgs = sentByClient.get('sock_guest_2') ?? [];
+  const joinedAgain = rejoinMsgs.find((m) => m.type === 'joined');
+  assert.equal(joinedAgain?.playerId, 'sock_guest_1');
+  assert.equal(joinedAgain?.reconnected, true);
+
+  const restoredRound = rejoinMsgs.find((m) => m.type === 'round_started') as {
+    isReconnect?: boolean;
+    restoredAnswers?: Record<string, string>;
+  };
+  assert.equal(restoredRound?.isReconnect, true);
+  assert.deepEqual(restoredRound?.restoredAnswers, {
+    Nombre: 'María',
+    Animal: 'Mono',
+  });
+
+  // If guest disconnects again and grace timer expires -> removed cleanly
+  engine.handleDisconnect('sock_guest_2');
+  const graceCb = timers.get('grace:sock_guest_1');
+  assert.ok(graceCb);
+  graceCb();
+  assert.equal(engine.playerCount, 1);
+});

@@ -7,7 +7,10 @@ import { Platform, TextStyle, ViewStyle } from 'react-native';
  * Modifica los valores aquí para actualizar el estilo de toda la aplicación.
  */
 
-export const COLORS = {
+export type ThemePreference = 'system' | 'light' | 'dark';
+export type ResolvedTheme = 'light' | 'dark';
+
+export const LIGHT_COLORS = {
   // Superficies y fondos
   bg: '#F7F6F2',
   surface: '#FFFFFF',
@@ -90,7 +93,104 @@ export const COLORS = {
     darkInk: '#0F172A',
     lightSlate: '#E2E8F0',
   },
-} as const;
+};
+
+export type AppColors = typeof LIGHT_COLORS;
+
+/**
+ * High-contrast Midnight Navy + Slate dark theme (WCAG AA+ contrast ratios)
+ * harmonizing with STOPMind!'s signature navy, STOP red, indigo, emerald & amber accents.
+ */
+export const DARK_COLORS: AppColors = {
+  // Superficies y fondos
+  bg: '#0B1120',
+  surface: '#151F33',
+  surfaceTranslucent: 'rgba(21, 31, 51, 0.92)',
+  surfaceAlt: '#1E293B',
+  border: '#2B3A55',
+
+  // Fondos oscuros / Splash / Overlays
+  navy: '#001C55',
+  navyBlurTint: 'rgba(6, 12, 28, 0.62)',
+  creamBlurVeil: 'rgba(11, 17, 32, 0.72)',
+  cameraBg: '#020617',
+  overlay: 'rgba(2, 6, 23, 0.72)',
+  overlayStrong: 'rgba(2, 6, 23, 0.84)',
+  overlaySoft: 'rgba(2, 6, 23, 0.45)',
+  cameraPillBg: 'rgba(15, 23, 42, 0.88)',
+
+  // Texto e iconos (contrast > 15:1 for ink, > 6.5:1 for inkMuted)
+  ink: '#F8FAFC',
+  inkMuted: '#94A3B8',
+  slate: '#64748B',
+  white: '#FFFFFF',
+  black: '#000000',
+
+  // Marca principal (Rojo STOP — legible sobre oscuro y vibrante en botones)
+  stopRed: '#EF4444',
+  stopRedDark: '#FCA5A5',
+  stopRedShadow: '#7F1D1D',
+  stopRedSoft: 'rgba(239, 68, 68, 0.20)',
+  stopRedRingOuter: 'rgba(239, 68, 68, 0.16)',
+  stopRedRingMiddle: 'rgba(239, 68, 68, 0.28)',
+
+  // Acento primario (Índigo luminoso sobre fondo oscuro)
+  indigo: '#6366F1',
+  indigoDark: '#A5B4FC',
+  indigoSoft: 'rgba(99, 102, 241, 0.20)',
+  indigoBorder: 'rgba(129, 140, 248, 0.45)',
+
+  // Éxito / Conectado (Esmeralda)
+  emerald: '#10B981',
+  emeraldDark: '#6EE7B7',
+  emeraldSoft: 'rgba(16, 185, 129, 0.20)',
+  emeraldBorder: 'rgba(52, 211, 153, 0.40)',
+
+  // Alerta / Ayuda / Empate (Ámbar)
+  amber: '#F59E0B',
+  amberDark: '#FCD34D',
+  amberText: '#FDE68A',
+  amberSoft: 'rgba(245, 158, 11, 0.20)',
+  amberBorder: 'rgba(251, 191, 36, 0.42)',
+
+  // Medallas y destacados
+  trophyGold: '#FDE047',
+  medalGold: '#F59E0B',
+  medalSilver: '#94A3B8',
+  medalBronze: '#D97706',
+  mintHighlight: '#6EE7B7',
+
+  // Paleta vibrante ajustada para destacar suavemente en oscuro
+  accents: {
+    yellow: '#FACC15',
+    yellowSoft: '#FEF08A',
+    cyan: '#22D3EE',
+    cyanSoft: '#A5F3FC',
+    sky: '#38BDF8',
+    teal: '#2DD4BF',
+    tealDark: '#5EEAD4',
+    orange: '#FB923C',
+    orangeDark: '#FDBA74',
+    orangeSoft: 'rgba(249, 115, 22, 0.22)',
+    pink: '#F472B6',
+    pinkDark: '#F9A8D4',
+    pinkSoft: 'rgba(236, 72, 153, 0.22)',
+    purple: '#A78BFA',
+    purpleSoft: 'rgba(167, 139, 250, 0.25)',
+    green: '#34D399',
+    greenDark: '#6EE7B7',
+    blue: '#60A5FA',
+    amberInk: '#FBBF24',
+    darkInk: '#0F172A',
+    lightSlate: '#CBD5E1',
+  },
+};
+
+export function getColorsForTheme(theme: ResolvedTheme): AppColors {
+  return theme === 'dark' ? DARK_COLORS : LIGHT_COLORS;
+}
+
+export const COLORS = LIGHT_COLORS;
 
 export const FONTS = {
   /** Cambia aquí para usar una fuente personalizada (ej. cargada con expo-font) */

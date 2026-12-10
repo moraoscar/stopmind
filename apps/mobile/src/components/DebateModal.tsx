@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -16,9 +16,11 @@ import {
   LeaderboardEntry,
   WordDebateState,
 } from '@stopmind/shared';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import { PlayerAvatar } from './PlayerAvatar';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   LETTER_SPACING,
@@ -44,9 +46,11 @@ export function DebateModal({
   onRequestDefinition,
   onDismiss,
 }: DebateModalProps) {
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Live countdown tick while voting is open
   useEffect(() => {
     if (!debate || debate.status !== 'voting') {
       return;
@@ -62,7 +66,6 @@ export function DebateModal({
       ? Math.max(0, Math.ceil((debate.endsAt - nowMs) / 1000))
       : 0;
 
-  // Auto-dismiss shortly after verdict so players smoothly see the updated scores
   useEffect(() => {
     if (!debate || debate.status === 'voting') return;
     const timer = setTimeout(() => {
@@ -97,7 +100,8 @@ export function DebateModal({
   }
   const totalVotes = validVotes + invalidVotes;
   const totalVoters = Math.max(1, debate.eligibleVoterIds.length);
-  const validPct = totalVotes > 0 ? Math.round((validVotes / totalVoters) * 100) : 0;
+  const validPct =
+    totalVotes > 0 ? Math.round((validVotes / totalVoters) * 100) : 0;
   const invalidPct =
     totalVotes > 0 ? Math.round((invalidVotes / totalVoters) * 100) : 0;
 
@@ -115,7 +119,6 @@ export function DebateModal({
       }}
     >
       <View style={styles.backdropRoot}>
-        {/* Frosted blur over the results screen */}
         <BlurView
           intensity={Platform.OS === 'ios' ? 42 : 65}
           tint="dark"
@@ -133,7 +136,6 @@ export function DebateModal({
               showsVerticalScrollIndicator={false}
               contentContainerStyle={styles.cardScroll}
             >
-              {/* Top status badge + countdown */}
               <View style={styles.topRow}>
                 <View
                   style={[
@@ -153,10 +155,10 @@ export function DebateModal({
                     size={15}
                     color={
                       isApproved
-                        ? COLORS.emeraldDark
+                        ? colors.emeraldDark
                         : isRejected
-                          ? COLORS.stopRedDark
-                          : COLORS.amberDark
+                          ? colors.stopRedDark
+                          : colors.amberDark
                     }
                   />
                   <Text
@@ -167,10 +169,10 @@ export function DebateModal({
                     ]}
                   >
                     {isApproved
-                      ? 'PALABRA ACEPTADA'
+                      ? t('debate.approved')
                       : isRejected
-                        ? 'PALABRA RECHAZADA'
-                        : 'DEBATE EN CURSO'}
+                        ? t('debate.rejected')
+                        : t('debate.inProgress')}
                   </Text>
                 </View>
 
@@ -185,7 +187,7 @@ export function DebateModal({
                       name="time-outline"
                       size={14}
                       color={
-                        secondsLeft <= 10 ? COLORS.stopRedDark : COLORS.inkMuted
+                        secondsLeft <= 10 ? colors.stopRedDark : colors.inkMuted
                       }
                     />
                     <Text
@@ -200,24 +202,19 @@ export function DebateModal({
                 )}
               </View>
 
-              {/* Who challenged whom */}
               <Text style={styles.challengeLine}>
-                <Text style={styles.challengeBold}>
-                  {debate.initiatedByName}
-                </Text>{' '}
-                puso a votación la palabra de{' '}
-                <Text style={styles.challengeBold}>
-                  {debate.targetPlayerName}
-                </Text>
+                {t('debate.challengedLine', {
+                  challenger: debate.initiatedByName,
+                  target: debate.targetPlayerName,
+                })}
               </Text>
 
-              {/* Word & Category Spotlight */}
               <View style={styles.wordBox}>
                 <View style={styles.catRow}>
                   <Text style={styles.catLabel}>{debate.category}</Text>
                   <View style={styles.letterMini}>
                     <Text style={styles.letterMiniText}>
-                      Letra {debate.letter}
+                      {t('common.letter')} {debate.letter}
                     </Text>
                   </View>
                 </View>
@@ -227,18 +224,17 @@ export function DebateModal({
                     <Ionicons
                       name="people-outline"
                       size={14}
-                      color={COLORS.amberDark}
+                      color={colors.amberDark}
                     />
                     <Text style={styles.sharedNoticeText}>
-                      También la escribieron:{' '}
-                      {debate.affectedPlayerNames.join(', ')}. Si se rechaza,
-                      todos pasan a 0 pts.
+                      {t('debate.sharedNotice', {
+                        names: debate.affectedPlayerNames.join(', '),
+                      })}
                     </Text>
                   </View>
                 )}
               </View>
 
-              {/* AI Definition Help (ONLY shown when AI validation is active!) */}
               {debate.canUseAiDefinition && (
                 <View style={styles.aiSection}>
                   {debate.definition ? (
@@ -247,10 +243,10 @@ export function DebateModal({
                         <Ionicons
                           name="sparkles"
                           size={14}
-                          color={COLORS.indigo}
+                          color={colors.indigo}
                         />
                         <Text style={styles.definitionLabel}>
-                          Definición (IA)
+                          {t('debate.aiDefLabel')}
                         </Text>
                       </View>
                       <Text style={styles.definitionText}>
@@ -259,9 +255,9 @@ export function DebateModal({
                     </View>
                   ) : debate.definitionLoading ? (
                     <View style={styles.aiLoadingRow}>
-                      <ActivityIndicator size="small" color={COLORS.indigo} />
+                      <ActivityIndicator size="small" color={colors.indigo} />
                       <Text style={styles.aiLoadingText}>
-                        Buscando definición de “{debate.word}”…
+                        {t('debate.aiLoading', { word: debate.word })}
                       </Text>
                     </View>
                   ) : (
@@ -274,25 +270,25 @@ export function DebateModal({
                             pressed && styles.aiHelpBtnPressed,
                           ]}
                           accessibilityRole="button"
-                          accessibilityLabel={`Buscar definición de ${debate.word}`}
+                          accessibilityLabel={t('debate.aiHelpTitle')}
                         >
                           <Ionicons
                             name="book-outline"
                             size={17}
-                            color={COLORS.indigo}
+                            color={colors.indigo}
                           />
                           <View style={styles.aiHelpTextCol}>
                             <Text style={styles.aiHelpBtnTitle}>
-                              Ayuda: buscar definición (IA)
+                              {t('debate.aiHelpTitle')}
                             </Text>
                             <Text style={styles.aiHelpBtnSub}>
-                              Visible para todos en la sala
+                              {t('debate.aiHelpSub')}
                             </Text>
                           </View>
                           <Ionicons
                             name="sparkles"
                             size={16}
-                            color={COLORS.indigo}
+                            color={colors.indigo}
                           />
                         </Pressable>
                         {debate.definitionError && (
@@ -306,11 +302,10 @@ export function DebateModal({
                 </View>
               )}
 
-              {/* Voting Question & Action Buttons OR Verdict */}
               {isVoting ? (
                 <View style={styles.voteSection}>
                   <Text style={styles.voteQuestion}>
-                    ¿Es válida en “{debate.category}”?
+                    {t('debate.question', { category: debate.category })}
                   </Text>
 
                   {canVote ? (
@@ -323,14 +318,16 @@ export function DebateModal({
                           pressed && styles.voteBtnPressed,
                         ]}
                         accessibilityRole="button"
-                        accessibilityLabel="Votar que sí es válida"
+                        accessibilityLabel={t('debate.voteValid')}
                       >
                         <Ionicons
                           name="checkmark-circle"
                           size={20}
-                          color={COLORS.white}
+                          color={colors.white}
                         />
-                        <Text style={styles.voteBtnText}>Sí, es válida</Text>
+                        <Text style={styles.voteBtnText}>
+                          {t('debate.voteValid')}
+                        </Text>
                       </Pressable>
 
                       <Pressable
@@ -341,14 +338,16 @@ export function DebateModal({
                           pressed && styles.voteBtnPressed,
                         ]}
                         accessibilityRole="button"
-                        accessibilityLabel="Votar que no es válida"
+                        accessibilityLabel={t('debate.voteInvalid')}
                       >
                         <Ionicons
                           name="close-circle"
                           size={20}
-                          color={COLORS.white}
+                          color={colors.white}
                         />
-                        <Text style={styles.voteBtnText}>No es válida</Text>
+                        <Text style={styles.voteBtnText}>
+                          {t('debate.voteInvalid')}
+                        </Text>
                       </Pressable>
                     </View>
                   ) : (
@@ -366,22 +365,22 @@ export function DebateModal({
                         size={18}
                         color={
                           myVote === 'valid'
-                            ? COLORS.emeraldDark
+                            ? colors.emeraldDark
                             : myVote === 'invalid'
-                              ? COLORS.stopRedDark
+                              ? colors.stopRedDark
                               : isMyDebatedWord && !isEligibleVoter
-                                ? COLORS.amberDark
-                                : COLORS.indigo
+                                ? colors.amberDark
+                                : colors.indigo
                         }
                       />
                       <Text style={styles.votedNoticeText}>
                         {myVote === 'valid'
-                          ? 'Votaste: Sí, es válida · Esperando al resto…'
+                          ? t('debate.votedValid')
                           : myVote === 'invalid'
-                            ? 'Votaste: No es válida · Esperando al resto…'
+                            ? t('debate.votedInvalid')
                             : isMyDebatedWord && !isEligibleVoter
-                              ? 'No puedes votar porque es tu palabra · Esperando al resto…'
-                              : 'Esperando votación de la sala…'}
+                              ? t('debate.cannotVoteOwn')
+                              : t('debate.waitingVotes')}
                       </Text>
                     </View>
                   )}
@@ -404,32 +403,36 @@ export function DebateModal({
                     ]}
                   >
                     {isApproved
-                      ? 'La palabra se mantiene válida'
-                      : 'La palabra pasa a 0 puntos'}
+                      ? t('debate.verdictApprovedTitle')
+                      : t('debate.verdictRejectedTitle')}
                   </Text>
                   <Text style={styles.verdictSub}>
                     {isApproved
-                      ? 'El puntaje de la ronda queda tal cual.'
-                      : multipleAffected
-                        ? `Se descontaron los puntos a ${debate.affectedPlayerNames.join(', ')}.`
-                        : `Se descontaron los puntos a ${debate.targetPlayerName}.`}
+                      ? t('debate.verdictApprovedSub')
+                      : t('debate.verdictRejectedSub', {
+                          names: multipleAffected
+                            ? debate.affectedPlayerNames.join(', ')
+                            : debate.targetPlayerName,
+                        })}
                   </Text>
                 </View>
               )}
 
-              {/* Live Vote Tally & Voter Chips */}
               <View style={styles.tallyCard}>
                 <View style={styles.tallyHeader}>
                   <Text style={styles.tallyTitle}>
-                    Votos ({totalVotes}/{totalVoters})
+                    {t('debate.votesTitle', {
+                      cast: totalVotes,
+                      total: totalVoters,
+                    })}
                   </Text>
                   <Text style={styles.tallyNumbers}>
                     <Text style={styles.tallyValidNum}>
-                      ✓ {validVotes} válida{validVotes === 1 ? '' : 's'}
+                      {t('debate.validCount', { count: validVotes })}
                     </Text>
                     {'  ·  '}
                     <Text style={styles.tallyInvalidNum}>
-                      ✕ {invalidVotes} inválida{invalidVotes === 1 ? '' : 's'}
+                      {t('debate.invalidCount', { count: invalidVotes })}
                     </Text>
                   </Text>
                 </View>
@@ -456,7 +459,7 @@ export function DebateModal({
                 <View style={styles.votersWrap}>
                   {debate.eligibleVoterIds.map((voterId) => {
                     const p = playersById.get(voterId);
-                    const voterName = p?.playerName ?? 'Jugador';
+                    const voterName = p?.playerName ?? t('common.player');
                     const vote = debate.votes[voterId];
                     const hasVoted = Boolean(vote);
                     return (
@@ -474,12 +477,16 @@ export function DebateModal({
                           size={20}
                         />
                         <Text style={styles.voterChipName} numberOfLines={1}>
-                          {voterId === currentPlayerId ? 'Tú' : voterName}
+                          {voterId === currentPlayerId
+                            ? t('common.you')
+                            : voterName}
                         </Text>
                         <Text
                           style={[
                             styles.voterChipState,
-                            !isVoting && vote === 'valid' && styles.tallyValidNum,
+                            !isVoting &&
+                              vote === 'valid' &&
+                              styles.tallyValidNum,
                             !isVoting &&
                               vote === 'invalid' &&
                               styles.tallyInvalidNum,
@@ -499,10 +506,7 @@ export function DebateModal({
                 </View>
 
                 {isVoting && (
-                  <Text style={styles.tieRuleNote}>
-                    Se necesita mayoría de “No es válida” para anularla (empate
-                    mantiene la palabra).
-                  </Text>
+                  <Text style={styles.tieRuleNote}>{t('debate.tieRule')}</Text>
                 )}
               </View>
 
@@ -514,7 +518,9 @@ export function DebateModal({
                     pressed && styles.closeBtnPressed,
                   ]}
                 >
-                  <Text style={styles.closeBtnText}>Volver a resultados</Text>
+                  <Text style={styles.closeBtnText}>
+                    {t('debate.backToResults')}
+                  </Text>
                 </Pressable>
               )}
             </ScrollView>
@@ -525,418 +531,417 @@ export function DebateModal({
   );
 }
 
-const styles = StyleSheet.create({
-  backdropRoot: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  backdropVeil: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.36)',
-  },
-  centerWrap: {
-    width: '100%',
-    maxWidth: 420,
-    maxHeight: '88%',
-    paddingHorizontal: SPACING.xl,
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADII.modal,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    overflow: 'hidden',
-    ...SHADOWS.lg,
-  },
-  cardScroll: {
-    padding: SPACING.xl,
-    gap: SPACING.base,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  eyebrowPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-    backgroundColor: COLORS.amberSoft,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xxs + 1,
-    borderRadius: RADII.pill,
-  },
-  eyebrowApproved: {
-    backgroundColor: COLORS.emeraldSoft,
-  },
-  eyebrowRejected: {
-    backgroundColor: COLORS.stopRedSoft,
-  },
-  eyebrowText: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.black,
-    color: COLORS.amberDark,
-    letterSpacing: LETTER_SPACING.wide,
-  },
-  eyebrowApprovedText: {
-    color: COLORS.emeraldDark,
-  },
-  eyebrowRejectedText: {
-    color: COLORS.stopRedDark,
-  },
-  timerPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.surfaceAlt,
-    paddingHorizontal: SPACING.sm + 2,
-    paddingVertical: SPACING.xxs + 1,
-    borderRadius: RADII.pill,
-  },
-  timerPillUrgent: {
-    backgroundColor: COLORS.stopRedSoft,
-  },
-  timerText: {
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.inkMuted,
-  },
-  timerTextUrgent: {
-    color: COLORS.stopRedDark,
-  },
-  challengeLine: {
-    fontSize: FONT_SIZES.base,
-    color: COLORS.inkMuted,
-    lineHeight: 20,
-  },
-  challengeBold: {
-    color: COLORS.ink,
-    fontWeight: FONT_WEIGHTS.extrabold,
-  },
-  wordBox: {
-    backgroundColor: COLORS.bg,
-    borderRadius: RADII.xl,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    padding: SPACING.lg,
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  catRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.sm,
-  },
-  catLabel: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.indigo,
-    textTransform: 'uppercase',
-    letterSpacing: LETTER_SPACING.wide,
-  },
-  letterMini: {
-    backgroundColor: COLORS.indigoSoft,
-    paddingHorizontal: SPACING.sm,
-    paddingVertical: 2,
-    borderRadius: RADII.pill,
-  },
-  letterMiniText: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.indigoDark,
-  },
-  wordHero: {
-    fontSize: FONT_SIZES.h1,
-    fontWeight: FONT_WEIGHTS.black,
-    color: COLORS.ink,
-    textAlign: 'center',
-  },
-  sharedNotice: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: SPACING.xs,
-    backgroundColor: COLORS.amberSoft,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs + 1,
-    marginTop: SPACING.xxs,
-  },
-  sharedNoticeText: {
-    flex: 1,
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.semibold,
-    color: COLORS.amberText,
-    lineHeight: 16,
-  },
-  aiSection: {
-    gap: SPACING.xs,
-  },
-  aiBtnWrap: {
-    gap: SPACING.xs,
-  },
-  aiHelpBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-    backgroundColor: COLORS.indigoSoft,
-    borderWidth: 1,
-    borderColor: COLORS.indigoBorder,
-    borderRadius: RADII.lg,
-    paddingHorizontal: SPACING.base,
-    paddingVertical: SPACING.md,
-  },
-  aiHelpBtnPressed: {
-    opacity: 0.82,
-    transform: [{ scale: 0.99 }],
-  },
-  aiHelpTextCol: {
-    flex: 1,
-  },
-  aiHelpBtnTitle: {
-    fontSize: FONT_SIZES.md,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.indigoDark,
-  },
-  aiHelpBtnSub: {
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.indigo,
-    fontWeight: FONT_WEIGHTS.semibold,
-  },
-  aiLoadingRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-    backgroundColor: COLORS.indigoSoft,
-    borderRadius: RADII.lg,
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.base,
-  },
-  aiLoadingText: {
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.indigoDark,
-  },
-  definitionCard: {
-    backgroundColor: COLORS.indigoSoft,
-    borderWidth: 1,
-    borderColor: COLORS.indigoBorder,
-    borderRadius: RADII.lg,
-    padding: SPACING.base,
-    gap: SPACING.xxs,
-  },
-  definitionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xs,
-  },
-  definitionLabel: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.black,
-    color: COLORS.indigo,
-    textTransform: 'uppercase',
-    letterSpacing: LETTER_SPACING.normal,
-  },
-  definitionText: {
-    fontSize: FONT_SIZES.md,
-    color: COLORS.ink,
-    lineHeight: 19,
-    fontWeight: FONT_WEIGHTS.regular,
-  },
-  aiErrorText: {
-    fontSize: FONT_SIZES.xs,
-    color: COLORS.amberDark,
-    textAlign: 'center',
-    fontWeight: FONT_WEIGHTS.semibold,
-  },
-  voteSection: {
-    gap: SPACING.sm,
-  },
-  voteQuestion: {
-    fontSize: FONT_SIZES.body,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.ink,
-    textAlign: 'center',
-  },
-  voteButtonsRow: {
-    flexDirection: 'row',
-    gap: SPACING.md,
-  },
-  voteBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    paddingVertical: SPACING.lg,
-    paddingHorizontal: SPACING.md,
-    borderRadius: RADII.xl,
-  },
-  voteBtnValid: {
-    backgroundColor: COLORS.emerald,
-  },
-  voteBtnInvalid: {
-    backgroundColor: COLORS.stopRed,
-  },
-  voteBtnPressed: {
-    opacity: 0.85,
-    transform: [{ scale: 0.98 }],
-  },
-  voteBtnText: {
-    color: COLORS.white,
-    fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.black,
-  },
-  votedNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-    backgroundColor: COLORS.surfaceAlt,
-    borderRadius: RADII.lg,
-    paddingVertical: SPACING.md,
-    paddingHorizontal: SPACING.base,
-  },
-  votedNoticeText: {
-    fontSize: FONT_SIZES.sm,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.ink,
-  },
-  verdictBox: {
-    borderRadius: RADII.xl,
-    padding: SPACING.base,
-    alignItems: 'center',
-    gap: 2,
-  },
-  verdictApprovedBox: {
-    backgroundColor: COLORS.emeraldSoft,
-    borderWidth: 1,
-    borderColor: COLORS.emeraldBorder,
-  },
-  verdictRejectedBox: {
-    backgroundColor: COLORS.stopRedSoft,
-    borderWidth: 1,
-    borderColor: COLORS.stopRed,
-  },
-  verdictTitle: {
-    fontSize: FONT_SIZES.lg,
-    fontWeight: FONT_WEIGHTS.black,
-    textAlign: 'center',
-  },
-  verdictApprovedTitle: {
-    color: COLORS.emeraldDark,
-  },
-  verdictRejectedTitle: {
-    color: COLORS.stopRedDark,
-  },
-  verdictSub: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.ink,
-    fontWeight: FONT_WEIGHTS.semibold,
-    textAlign: 'center',
-  },
-  tallyCard: {
-    backgroundColor: COLORS.bg,
-    borderRadius: RADII.xl,
-    padding: SPACING.base,
-    gap: SPACING.sm,
-  },
-  tallyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SPACING.sm,
-  },
-  tallyTitle: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.inkMuted,
-    textTransform: 'uppercase',
-    letterSpacing: LETTER_SPACING.normal,
-  },
-  tallyNumbers: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.inkMuted,
-  },
-  tallyValidNum: {
-    color: COLORS.emeraldDark,
-  },
-  tallyInvalidNum: {
-    color: COLORS.stopRedDark,
-  },
-  barTrack: {
-    height: 8,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceAlt,
-    flexDirection: 'row',
-    overflow: 'hidden',
-  },
-  barFillValid: {
-    height: '100%',
-    backgroundColor: COLORS.emerald,
-  },
-  barFillInvalid: {
-    height: '100%',
-    backgroundColor: COLORS.stopRed,
-  },
-  votersWrap: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: SPACING.xs,
-  },
-  voterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    paddingLeft: 4,
-    paddingRight: 8,
-    paddingVertical: 3,
-    maxWidth: 140,
-  },
-  voterChipVoted: {
-    borderColor: COLORS.indigoBorder,
-    backgroundColor: COLORS.indigoSoft,
-  },
-  voterChipName: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.ink,
-    flexShrink: 1,
-  },
-  voterChipState: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.black,
-    color: COLORS.inkMuted,
-  },
-  tieRuleNote: {
-    fontSize: FONT_SIZES.xxs + 1,
-    color: COLORS.inkMuted,
-    textAlign: 'center',
-    lineHeight: 15,
-  },
-  closeBtn: {
-    backgroundColor: COLORS.indigo,
-    paddingVertical: SPACING.md + 2,
-    borderRadius: RADII.xl,
-    alignItems: 'center',
-  },
-  closeBtnPressed: {
-    backgroundColor: COLORS.indigoDark,
-  },
-  closeBtnText: {
-    color: COLORS.white,
-    fontSize: FONT_SIZES.base,
-    fontWeight: FONT_WEIGHTS.black,
-  },
-});
+const createStyles = (colors: AppColors) =>
+  StyleSheet.create({
+    backdropRoot: {
+      flex: 1,
+      justifyContent: 'center',
+      alignItems: 'center',
+    },
+    backdropVeil: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: 'rgba(15, 23, 42, 0.42)',
+    },
+    centerWrap: {
+      width: '100%',
+      maxWidth: 420,
+      maxHeight: '88%',
+      paddingHorizontal: SPACING.xl,
+    },
+    card: {
+      backgroundColor: colors.surface,
+      borderRadius: RADII.modal,
+      borderWidth: 1,
+      borderColor: colors.border,
+      overflow: 'hidden',
+      ...SHADOWS.lg,
+    },
+    cardScroll: {
+      padding: SPACING.xl,
+      gap: SPACING.base,
+    },
+    topRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: SPACING.sm,
+    },
+    eyebrowPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.xs,
+      backgroundColor: colors.amberSoft,
+      paddingHorizontal: SPACING.md,
+      paddingVertical: SPACING.xxs + 1,
+      borderRadius: RADII.pill,
+    },
+    eyebrowApproved: {
+      backgroundColor: colors.emeraldSoft,
+    },
+    eyebrowRejected: {
+      backgroundColor: colors.stopRedSoft,
+    },
+    eyebrowText: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.black,
+      color: colors.amberDark,
+      letterSpacing: LETTER_SPACING.wide,
+    },
+    eyebrowApprovedText: {
+      color: colors.emeraldDark,
+    },
+    eyebrowRejectedText: {
+      color: colors.stopRedDark,
+    },
+    timerPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.surfaceAlt,
+      paddingHorizontal: SPACING.sm + 2,
+      paddingVertical: SPACING.xxs + 1,
+      borderRadius: RADII.pill,
+    },
+    timerPillUrgent: {
+      backgroundColor: colors.stopRedSoft,
+    },
+    timerText: {
+      fontSize: FONT_SIZES.sm,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.inkMuted,
+    },
+    timerTextUrgent: {
+      color: colors.stopRedDark,
+    },
+    challengeLine: {
+      fontSize: FONT_SIZES.base,
+      color: colors.inkMuted,
+      lineHeight: 20,
+      fontWeight: FONT_WEIGHTS.semibold,
+    },
+    wordBox: {
+      backgroundColor: colors.bg,
+      borderRadius: RADII.xl,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: SPACING.lg,
+      alignItems: 'center',
+      gap: SPACING.xs,
+    },
+    catRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.sm,
+    },
+    catLabel: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.indigo,
+      textTransform: 'uppercase',
+      letterSpacing: LETTER_SPACING.wide,
+    },
+    letterMini: {
+      backgroundColor: colors.indigoSoft,
+      paddingHorizontal: SPACING.sm,
+      paddingVertical: 2,
+      borderRadius: RADII.pill,
+    },
+    letterMiniText: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.indigoDark,
+    },
+    wordHero: {
+      fontSize: FONT_SIZES.h1,
+      fontWeight: FONT_WEIGHTS.black,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    sharedNotice: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: SPACING.xs,
+      backgroundColor: colors.amberSoft,
+      borderRadius: RADII.md,
+      paddingHorizontal: SPACING.md,
+      paddingVertical: SPACING.xs + 1,
+      marginTop: SPACING.xxs,
+    },
+    sharedNoticeText: {
+      flex: 1,
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.semibold,
+      color: colors.amberText,
+      lineHeight: 16,
+    },
+    aiSection: {
+      gap: SPACING.xs,
+    },
+    aiBtnWrap: {
+      gap: SPACING.xs,
+    },
+    aiHelpBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.md,
+      backgroundColor: colors.indigoSoft,
+      borderWidth: 1,
+      borderColor: colors.indigoBorder,
+      borderRadius: RADII.lg,
+      paddingHorizontal: SPACING.base,
+      paddingVertical: SPACING.md,
+    },
+    aiHelpBtnPressed: {
+      opacity: 0.82,
+      transform: [{ scale: 0.99 }],
+    },
+    aiHelpTextCol: {
+      flex: 1,
+    },
+    aiHelpBtnTitle: {
+      fontSize: FONT_SIZES.md,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.indigoDark,
+    },
+    aiHelpBtnSub: {
+      fontSize: FONT_SIZES.xs,
+      color: colors.indigo,
+      fontWeight: FONT_WEIGHTS.semibold,
+    },
+    aiLoadingRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: SPACING.sm,
+      backgroundColor: colors.indigoSoft,
+      borderRadius: RADII.lg,
+      paddingVertical: SPACING.md,
+      paddingHorizontal: SPACING.base,
+    },
+    aiLoadingText: {
+      fontSize: FONT_SIZES.sm,
+      fontWeight: FONT_WEIGHTS.bold,
+      color: colors.indigoDark,
+    },
+    definitionCard: {
+      backgroundColor: colors.indigoSoft,
+      borderWidth: 1,
+      borderColor: colors.indigoBorder,
+      borderRadius: RADII.lg,
+      padding: SPACING.base,
+      gap: SPACING.xxs,
+    },
+    definitionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.xs,
+    },
+    definitionLabel: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.black,
+      color: colors.indigo,
+      textTransform: 'uppercase',
+      letterSpacing: LETTER_SPACING.normal,
+    },
+    definitionText: {
+      fontSize: FONT_SIZES.md,
+      color: colors.ink,
+      lineHeight: 19,
+      fontWeight: FONT_WEIGHTS.regular,
+    },
+    aiErrorText: {
+      fontSize: FONT_SIZES.xs,
+      color: colors.amberDark,
+      textAlign: 'center',
+      fontWeight: FONT_WEIGHTS.semibold,
+    },
+    voteSection: {
+      gap: SPACING.sm,
+    },
+    voteQuestion: {
+      fontSize: FONT_SIZES.body,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.ink,
+      textAlign: 'center',
+    },
+    voteButtonsRow: {
+      flexDirection: 'row',
+      gap: SPACING.md,
+    },
+    voteBtn: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: SPACING.xs,
+      paddingVertical: SPACING.lg,
+      paddingHorizontal: SPACING.md,
+      borderRadius: RADII.xl,
+    },
+    voteBtnValid: {
+      backgroundColor: colors.emerald,
+    },
+    voteBtnInvalid: {
+      backgroundColor: colors.stopRed,
+    },
+    voteBtnPressed: {
+      opacity: 0.85,
+      transform: [{ scale: 0.98 }],
+    },
+    voteBtnText: {
+      color: colors.white,
+      fontSize: FONT_SIZES.base,
+      fontWeight: FONT_WEIGHTS.black,
+    },
+    votedNotice: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: SPACING.xs,
+      backgroundColor: colors.surfaceAlt,
+      borderRadius: RADII.lg,
+      paddingVertical: SPACING.md,
+      paddingHorizontal: SPACING.base,
+    },
+    votedNoticeText: {
+      flex: 1,
+      fontSize: FONT_SIZES.sm,
+      fontWeight: FONT_WEIGHTS.bold,
+      color: colors.ink,
+    },
+    verdictBox: {
+      borderRadius: RADII.xl,
+      padding: SPACING.base,
+      alignItems: 'center',
+      gap: 2,
+    },
+    verdictApprovedBox: {
+      backgroundColor: colors.emeraldSoft,
+      borderWidth: 1,
+      borderColor: colors.emeraldBorder,
+    },
+    verdictRejectedBox: {
+      backgroundColor: colors.stopRedSoft,
+      borderWidth: 1,
+      borderColor: colors.stopRed,
+    },
+    verdictTitle: {
+      fontSize: FONT_SIZES.lg,
+      fontWeight: FONT_WEIGHTS.black,
+      textAlign: 'center',
+    },
+    verdictApprovedTitle: {
+      color: colors.emeraldDark,
+    },
+    verdictRejectedTitle: {
+      color: colors.stopRedDark,
+    },
+    verdictSub: {
+      fontSize: FONT_SIZES.sm,
+      color: colors.ink,
+      fontWeight: FONT_WEIGHTS.semibold,
+      textAlign: 'center',
+    },
+    tallyCard: {
+      backgroundColor: colors.bg,
+      borderRadius: RADII.xl,
+      padding: SPACING.base,
+      gap: SPACING.sm,
+    },
+    tallyHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: SPACING.sm,
+    },
+    tallyTitle: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.inkMuted,
+      textTransform: 'uppercase',
+      letterSpacing: LETTER_SPACING.normal,
+    },
+    tallyNumbers: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.inkMuted,
+    },
+    tallyValidNum: {
+      color: colors.emeraldDark,
+    },
+    tallyInvalidNum: {
+      color: colors.stopRedDark,
+    },
+    barTrack: {
+      height: 8,
+      borderRadius: RADII.pill,
+      backgroundColor: colors.surfaceAlt,
+      flexDirection: 'row',
+      overflow: 'hidden',
+    },
+    barFillValid: {
+      height: '100%',
+      backgroundColor: colors.emerald,
+    },
+    barFillInvalid: {
+      height: '100%',
+      backgroundColor: colors.stopRed,
+    },
+    votersWrap: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: SPACING.xs,
+    },
+    voterChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: RADII.pill,
+      paddingLeft: 4,
+      paddingRight: 8,
+      paddingVertical: 3,
+      maxWidth: 140,
+    },
+    voterChipVoted: {
+      borderColor: colors.indigoBorder,
+      backgroundColor: colors.indigoSoft,
+    },
+    voterChipName: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.bold,
+      color: colors.ink,
+      flexShrink: 1,
+    },
+    voterChipState: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.black,
+      color: colors.inkMuted,
+    },
+    tieRuleNote: {
+      fontSize: FONT_SIZES.xxs + 1,
+      color: colors.inkMuted,
+      textAlign: 'center',
+      lineHeight: 15,
+    },
+    closeBtn: {
+      backgroundColor: colors.indigo,
+      paddingVertical: SPACING.md + 2,
+      borderRadius: RADII.xl,
+      alignItems: 'center',
+    },
+    closeBtnPressed: {
+      opacity: 0.85,
+    },
+    closeBtnText: {
+      color: colors.white,
+      fontSize: FONT_SIZES.base,
+      fontWeight: FONT_WEIGHTS.black,
+    },
+  });

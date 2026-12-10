@@ -1,4 +1,14 @@
 export type HintPenaltyMode = 'points' | 'lock' | 'both';
+export type AppLanguage = 'es' | 'en' | 'pt';
+export type BotDifficulty = 'easy' | 'medium' | 'hard';
+
+export function isAppLanguage(value: unknown): value is AppLanguage {
+  return value === 'es' || value === 'en' || value === 'pt';
+}
+
+export function isBotDifficulty(value: unknown): value is BotDifficulty {
+  return value === 'easy' || value === 'medium' || value === 'hard';
+}
 
 export interface GameConfig {
   categories: string[];
@@ -9,6 +19,11 @@ export interface GameConfig {
   disallowSameWordAcrossCategories?: boolean;
   aiValidation: boolean;
   debateEnabled?: boolean;
+  letterRoulette?: boolean;
+  language?: AppLanguage;
+  soloBotEnabled?: boolean;
+  soloBotDifficulty?: BotDifficulty;
+  soloBotCount?: number;
   hintsEnabled: boolean;
   hintPenaltyMode: HintPenaltyMode;
   hintPenaltyPoints: number;
@@ -170,6 +185,7 @@ export interface ApiValidateWordItem {
 
 export interface ApiValidateRoundRequest {
   items: ApiValidateWordItem[];
+  lang?: AppLanguage;
 }
 
 export interface ApiValidateVerdict {
@@ -187,6 +203,7 @@ export interface ApiValidateRoundResponse {
 export interface ApiHintRequest {
   category: string;
   letter: string;
+  lang?: AppLanguage;
 }
 
 export interface ApiHintResponse {
@@ -196,6 +213,7 @@ export interface ApiHintResponse {
 export interface ApiDefineWordRequest {
   category: string;
   word: string;
+  lang?: AppLanguage;
 }
 
 export interface ApiDefineWordResponse {

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -21,8 +21,10 @@ import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { QrScannerView } from '../components/QrScannerView';
 import { useGame } from '../context/GameContext';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   LETTER_SPACING,
@@ -82,6 +84,10 @@ export default function JoinScreen() {
 
   const lastAutoJoinKeyRef = useRef<string | null>(null);
   const joiningRef = useRef(false);
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const COLORS = colors;
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   // Discover nearby STOP! rooms on the same WiFi automatically (Bonjour / NSD)
   useEffect(() => {
@@ -207,10 +213,8 @@ export default function JoinScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.waitingHero}>
             <ActivityIndicator size="large" color={COLORS.indigo} />
-            <Text style={styles.waitingTitle}>¡Ya estás en la sala!</Text>
-            <Text style={styles.waitingSub}>
-              Esperando a que el anfitrión presione JUGAR…
-            </Text>
+            <Text style={styles.waitingTitle}>{t('join.inRoom')}</Text>
+            <Text style={styles.waitingSub}>{t('join.waitingHost')}</Text>
           </View>
 
           {/* Connected Players */}
@@ -291,7 +295,7 @@ export default function JoinScreen() {
           </View>
 
           <Pressable onPress={leaveGame} style={styles.leaveBtn}>
-            <Text style={styles.leaveBtnText}>Salir de la sala</Text>
+            <Text style={styles.leaveBtnText}>{t('join.leaveRoom')}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
@@ -603,7 +607,8 @@ export default function JoinScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,

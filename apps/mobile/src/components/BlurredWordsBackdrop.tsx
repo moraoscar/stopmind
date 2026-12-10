@@ -1,6 +1,7 @@
 import React from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { BlurView } from 'expo-blur';
+import { useTheme } from '../context/ThemeContext';
 import {
   COLORS,
   FONT_SIZES,
@@ -62,6 +63,7 @@ const BACKDROP_WORDS: BackdropWord[] = [
 
 export function BlurredWordsBackdrop() {
   const { width, height } = useWindowDimensions();
+  const { isDark, colors } = useTheme();
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
@@ -114,14 +116,16 @@ export function BlurredWordsBackdrop() {
         })}
       </View>
 
-      {/* Layer 2: Soft frosted blur + warm cream veil for crisp foreground contrast */}
+      {/* Layer 2: Soft frosted blur + theme-aware veil for crisp foreground contrast */}
       <BlurView
-        intensity={Platform.OS === 'ios' ? 22 : 45}
-        tint="light"
+        intensity={Platform.OS === 'ios' ? (isDark ? 32 : 22) : 45}
+        tint={isDark ? 'dark' : 'light'}
         blurMethod="dimezisBlurViewSdk31Plus"
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.creamVeil} />
+      <View
+        style={[styles.creamVeil, { backgroundColor: colors.creamBlurVeil }]}
+      />
     </View>
   );
 }

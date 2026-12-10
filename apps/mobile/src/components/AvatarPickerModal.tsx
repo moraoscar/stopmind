@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Image,
   Modal,
@@ -17,8 +17,9 @@ import {
   getAvatarBgOption,
   getAvatarOption,
 } from '../constants/avatars';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   RADII,
@@ -45,6 +46,9 @@ export function AvatarPickerModal({
   onSelectBg,
   onClose,
 }: AvatarPickerModalProps) {
+  const { colors } = useTheme();
+  const COLORS = colors;
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const activeAvatar = getAvatarOption(selectedAvatarId);
   const activeBg = getAvatarBgOption(selectedBgId, activeAvatar);
 
@@ -238,7 +242,8 @@ export function AvatarPickerModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: COLORS.overlay,

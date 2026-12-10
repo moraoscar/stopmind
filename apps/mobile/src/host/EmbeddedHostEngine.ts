@@ -517,7 +517,10 @@ export class EmbeddedHostEngine {
         answersByPlayer: this.roundAnswers,
       });
       if (items.length > 0) {
-        const aiRes = await validateRoundViaBackend({ items });
+        const aiRes = await validateRoundViaBackend({
+          items,
+          lang: this.config.language ?? 'es',
+        });
         aiVerdicts = aiRes.verdicts;
         usedAi = aiRes.usedAi;
       }
@@ -988,7 +991,11 @@ export class EmbeddedHostEngine {
     this.activeDebate.definitionError = null;
     this.emitDebateState();
 
-    const res = await fetchWordDefinitionViaBackend({ category, word });
+    const res = await fetchWordDefinitionViaBackend({
+      category,
+      word,
+      lang: this.config.language ?? 'es',
+    });
     if (!this.activeDebate || this.activeDebate.id !== debateId) return;
     this.activeDebate.definitionLoading = false;
     if (res && res.definition) {

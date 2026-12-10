@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,16 +18,19 @@ import { DuoSideRail } from '../components/DuoSideRail';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { QrInviteModal } from '../components/QrInviteModal';
 import {
-  BONUS_CATEGORIES,
-  DEFAULT_CATEGORIES,
-  FULL_SPANISH_ALPHABET,
-  STOP_ALPHABET,
-  TIME_PRESETS,
-} from '../constants/game';
+  BotDifficulty,
+  getBonusCategoriesForLanguage,
+  getDefaultCategoriesForLanguage,
+  getFullAlphabetForLanguage,
+  getStopAlphabetForLanguage,
+} from '@stopmind/shared';
+import { TIME_PRESETS } from '../constants/game';
 import { useGame } from '../context/GameContext';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   LETTER_SPACING,
@@ -65,6 +68,27 @@ export default function SetupScreen() {
   const [serverInput, setServerInput] = useState(serverUrl);
   const initializedRef = useRef(false);
   const duoRail = useIphoneDuoRail();
+  const { colors } = useTheme();
+  const { language, t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+  const COLORS = colors;
+
+  const defaultCategories = useMemo(
+    () => getDefaultCategoriesForLanguage(language),
+    [language]
+  );
+  const bonusCategories = useMemo(
+    () => getBonusCategoriesForLanguage(language),
+    [language]
+  );
+  const stopAlphabet = useMemo(
+    () => getStopAlphabetForLanguage(language),
+    [language]
+  );
+  const fullAlphabet = useMemo(
+    () => getFullAlphabetForLanguage(language),
+    [language]
+  );
 
   useEffect(() => {
     if (initializedRef.current) return;
@@ -157,11 +181,11 @@ export default function SetupScreen() {
 
   // Show all defaults + any custom categories added by the user
   const customAdded = config.categories.filter(
-    (c) => !DEFAULT_CATEGORIES.includes(c) && !BONUS_CATEGORIES.includes(c)
+    (c) => !defaultCategories.includes(c) && !bonusCategories.includes(c)
   );
   const allCategoryOptions = [
-    ...DEFAULT_CATEGORIES,
-    ...BONUS_CATEGORIES,
+    ...defaultCategories,
+    ...bonusCategories,
     ...customAdded,
   ];
 
@@ -184,7 +208,7 @@ export default function SetupScreen() {
             <Ionicons name="arrow-back" size={22} color={COLORS.ink} />
           </Pressable>
           <View style={styles.headerCenter}>
-            <Text style={styles.headerTitle}>Configurar Partida</Text>
+            <Text style={styles.headerTitle}>{t('setup.title')}</Text>
           </View>
           <View
             style={[
@@ -316,18 +340,22 @@ export default function SetupScreen() {
 
             <View style={styles.letterQuickRow}>
               <Pressable
-                onPress={() => updateConfig({ allowedLetters: [...STOP_ALPHABET] })}
+                onPress={() => updateConfig({ allowedLetters: [...stopAlphabet] })}
                 style={styles.letterQuickBtn}
               >
-                <Text style={styles.letterQuickText}>Clásicas (21)</Text>
+                <Text style={styles.letterQuickText}>
+                  {t('setup.lettersClassic')} ({stopAlphabet.length})
+                </Text>
               </Pressable>
               <Pressable
                 onPress={() =>
-                  updateConfig({ allowedLetters: [...FULL_SPANISH_ALPHABET] })
+                  updateConfig({ allowedLetters: [...fullAlphabet] })
                 }
                 style={styles.letterQuickBtn}
               >
-                <Text style={styles.letterQuickText}>Todas (27)</Text>
+                <Text style={styles.letterQuickText}>
+                  {t('setup.lettersAll')} ({fullAlphabet.length})
+                </Text>
               </Pressable>
               <Pressable
                 onPress={() =>
@@ -335,12 +363,14 @@ export default function SetupScreen() {
                 }
                 style={styles.letterQuickBtn}
               >
-                <Text style={styles.letterQuickText}>Fáciles (5)</Text>
+                <Text style={styles.letterQuickText}>
+                  {t('setup.botEasy')} (5)
+                </Text>
               </Pressable>
             </View>
 
             <View style={styles.lettersGrid}>
-              {FULL_SPANISH_ALPHABET.map((letter) => {
+              {fullAlphabet.map((letter) => {
                 const selected = config.allowedLetters.includes(letter);
                 return (
                   <Pressable
@@ -370,7 +400,7 @@ export default function SetupScreen() {
             <View style={styles.cardHeader}>
               <View style={styles.cardTitleRow}>
                 <Ionicons name="timer" size={18} color={COLORS.stopRed} />
-                <Text style={styles.cardTitle}>Tiempo límite por ronda</Text>
+                <Text style={styles.cardTitle}>{t('setup.timePerRound')}</Text>
               </View>
               <Text style={styles.timeHighlight}>
                 {formatSeconds(config.timeLimitSeconds)}
@@ -424,7 +454,7 @@ export default function SetupScreen() {
               <View style={[styles.cardTitleRow, styles.roundsInfoWrap]}>
                 <Ionicons name="repeat" size={18} color={COLORS.emerald} />
                 <View style={styles.switchTextWrap}>
-                  <Text style={styles.cardTitle}>Cantidad de rondas</Text>
+                  <Text style={styles.cardTitle}>{t('setup.roundsCount')}</Text>
                   <Text style={styles.cardSubSmall}>
                     Cada ronda sortea una letra diferente
                   </Text>
@@ -460,10 +490,11 @@ export default function SetupScreen() {
 
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
-                <Text style={styles.switchTitle}>Exigir letra de la ronda</Text>
+                <Text style={styles.switchTitle}>
+                  {t('setup.validateLetter')}
+                </Text>
                 <Text style={styles.switchDesc}>
-                  Las palabras deben empezar por la letra sorteada para sumar
-                  puntos.
+                  {t('setup.validateLetterDesc')}
                 </Text>
               </View>
               <Switch
@@ -479,11 +510,10 @@ export default function SetupScreen() {
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
                 <Text style={styles.switchTitle}>
-                  No repetir palabra entre categorías
+                  {t('setup.noRepeatAcross')}
                 </Text>
                 <Text style={styles.switchDesc}>
-                  Si escribes la misma palabra en más de una categoría, solo
-                  cuenta la primera vez y las repetidas valen 0 puntos.
+                  {t('setup.noRepeatAcrossDesc')}
                 </Text>
               </View>
               <Switch
@@ -501,12 +531,10 @@ export default function SetupScreen() {
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
                 <Text style={styles.switchTitle}>
-                  Revisión inteligente de palabras
+                  {t('setup.aiValidation')}
                 </Text>
                 <Text style={styles.switchDesc}>
-                  Valida que cada palabra sea real y corresponda a su categoría
-                  (sin exigir tildes). Si no hay conexión, usa el filtro local
-                  automático.
+                  {t('setup.aiValidationDesc')}
                 </Text>
               </View>
               <Switch
@@ -522,11 +550,10 @@ export default function SetupScreen() {
             <View style={styles.switchRow}>
               <View style={styles.switchTextWrap}>
                 <Text style={styles.switchTitle}>
-                  Permitir debatir palabras
+                  {t('setup.allowDebate')}
                 </Text>
                 <Text style={styles.switchDesc}>
-                  En resultados multijugador, permite poner a votación palabras
-                  de otros jugadores para validarlas o pasarlas a 0 puntos.
+                  {t('setup.allowDebateDesc')}
                 </Text>
               </View>
               <Switch
@@ -536,7 +563,118 @@ export default function SetupScreen() {
                 thumbColor="#FFFFFF"
               />
             </View>
+
+            <View style={styles.divider} />
+
+            <View style={styles.switchRow}>
+              <View style={styles.switchTextWrap}>
+                <Text style={styles.switchTitle}>
+                  {t('setup.letterRoulette')}
+                </Text>
+                <Text style={styles.switchDesc}>
+                  {t('setup.letterRouletteDesc')}
+                </Text>
+              </View>
+              <Switch
+                value={Boolean(config.letterRoulette)}
+                onValueChange={(val) => updateConfig({ letterRoulette: val })}
+                trackColor={{ false: COLORS.border, true: COLORS.indigo }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
           </View>
+
+          {/* 3.25 Solo vs. Bot (visible when no other human players are in the room) */}
+          {playersCount <= 1 && (
+            <View style={styles.card}>
+              <View style={styles.switchRow}>
+                <View style={[styles.cardTitleRow, styles.flex]}>
+                  <Ionicons name="hardware-chip-outline" size={18} color={COLORS.indigo} />
+                  <View style={styles.switchTextWrap}>
+                    <Text style={styles.cardTitle}>{t('setup.soloBotTitle')}</Text>
+                    <Text style={styles.cardSubSmall}>{t('setup.soloBotSub')}</Text>
+                  </View>
+                </View>
+                <Switch
+                  value={Boolean(config.soloBotEnabled)}
+                  onValueChange={(val) => updateConfig({ soloBotEnabled: val })}
+                  trackColor={{ false: COLORS.border, true: COLORS.indigo }}
+                  thumbColor="#FFFFFF"
+                />
+              </View>
+
+              {Boolean(config.soloBotEnabled) && (
+                <>
+                  <View style={styles.divider} />
+                  <Text style={styles.cardHint}>
+                    {t('setup.soloBotDifficulty')}:
+                  </Text>
+                  <View style={styles.hintModeRow}>
+                    {(
+                      [
+                        { key: 'easy', label: t('setup.botEasy') },
+                        { key: 'medium', label: t('setup.botMedium') },
+                        { key: 'hard', label: t('setup.botHard') },
+                      ] as { key: BotDifficulty; label: string }[]
+                    ).map((opt) => {
+                      const active = (config.soloBotDifficulty ?? 'medium') === opt.key;
+                      return (
+                        <Pressable
+                          key={opt.key}
+                          onPress={() => updateConfig({ soloBotDifficulty: opt.key })}
+                          style={[
+                            styles.hintModeBtn,
+                            active && styles.hintModeBtnActive,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.hintModeText,
+                              active && styles.hintModeTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <View style={styles.hintStepperCard}>
+                    <View style={styles.switchTextWrap}>
+                      <Text style={styles.switchTitle}>
+                        {t('setup.soloBotCount')}
+                      </Text>
+                    </View>
+                    <View style={styles.hintModeRow}>
+                      {[1, 2, 3].map((count) => {
+                        const active = (config.soloBotCount ?? 1) === count;
+                        return (
+                          <Pressable
+                            key={count}
+                            onPress={() => updateConfig({ soloBotCount: count })}
+                            style={[
+                              styles.stepMiniBtn,
+                              active && styles.presetBtnActive,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.stepMiniText,
+                                active && styles.presetTextActive,
+                              ]}
+                            >
+                              {count}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </>
+              )}
+            </View>
+          )}
 
           {/* 3.5 Hint Button & Penalty Settings */}
           <View style={styles.card}>
@@ -544,9 +682,9 @@ export default function SetupScreen() {
               <View style={[styles.cardTitleRow, styles.flex]}>
                 <Ionicons name="bulb" size={18} color={COLORS.amber} />
                 <View style={styles.switchTextWrap}>
-                  <Text style={styles.cardTitle}>Botón de ayuda</Text>
+                  <Text style={styles.cardTitle}>{t('setup.hintsTitle')}</Text>
                   <Text style={styles.cardSubSmall}>
-                    Sugiere una palabra con penalización configurable
+                    {t('setup.hintsSub')}
                   </Text>
                 </View>
               </View>
@@ -923,8 +1061,10 @@ export default function SetupScreen() {
               <Ionicons name="play-circle" size={24} color="#FFFFFF" />
               <Text style={styles.startBtnText}>
                 {playersCount > 1
-                  ? `JUGAR (${playersCount} JUGADORES)`
-                  : 'JUGAR'}
+                  ? `${t('home.playBtn')} (${playersCount} ${t('common.players').toUpperCase()})`
+                  : config.soloBotEnabled
+                    ? `${t('home.playBtn')} VS BOT (${config.soloBotCount ?? 1})`
+                    : t('home.playBtn')}
               </Text>
             </Pressable>
           </View>
@@ -973,7 +1113,8 @@ export default function SetupScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,

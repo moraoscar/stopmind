@@ -1,5 +1,7 @@
 import { Platform } from 'react-native';
 import { File, Paths } from 'expo-file-system';
+import type { AppLanguage } from '@stopmind/shared';
+import type { ThemePreference } from '../theme/tokens';
 import { sanitizeAvatarBg, sanitizeAvatarId } from './security';
 
 const WEB_STORAGE_KEY = 'stopmind_player_name';
@@ -7,6 +9,8 @@ const WEB_AVATAR_STORAGE_KEY = 'stopmind_player_avatar';
 const WEB_AVATAR_BG_STORAGE_KEY = 'stopmind_player_avatar_bg';
 const WEB_SOUND_STORAGE_KEY = 'stopmind_sound_enabled';
 const WEB_VIBRATION_STORAGE_KEY = 'stopmind_vibration_enabled';
+const WEB_THEME_STORAGE_KEY = 'stopmind_theme_pref';
+const WEB_LANG_STORAGE_KEY = 'stopmind_language';
 const PROFILE_FILENAME = 'stopmind-player-profile.json';
 const DEFAULT_PLAYER_NAME = 'Jugador';
 export const DEFAULT_AVATAR_ID = 'joven_m';
@@ -18,6 +22,8 @@ export interface LocalPlayerProfile {
   avatarBg: string;
   soundEnabled: boolean;
   vibrationEnabled: boolean;
+  themePreference: ThemePreference;
+  language: AppLanguage;
 }
 
 interface RawProfileData {
@@ -26,6 +32,29 @@ interface RawProfileData {
   avatarBg?: string;
   soundEnabled?: boolean;
   vibrationEnabled?: boolean;
+  themePreference?: ThemePreference;
+  language?: AppLanguage;
+}
+
+function parseThemePreference(val: unknown): ThemePreference | undefined {
+  if (val === 'system' || val === 'light' || val === 'dark') return val;
+  return undefined;
+}
+
+function parseLanguage(val: unknown): AppLanguage | undefined {
+  if (val === 'es' || val === 'en' || val === 'pt') return val;
+  return undefined;
+}
+
+export function detectDeviceLanguage(): AppLanguage {
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale?.toLowerCase() ?? '';
+    if (locale.startsWith('pt')) return 'pt';
+    if (locale.startsWith('en')) return 'en';
+  } catch {
+    // Fallback to Spanish
+  }
+  return 'es';
 }
 
 function getProfileFile(): File {
@@ -43,12 +72,16 @@ function readRawProfile(): RawProfileData {
         window.localStorage.getItem(WEB_AVATAR_BG_STORAGE_KEY) ?? undefined;
       const soundRaw = window.localStorage.getItem(WEB_SOUND_STORAGE_KEY);
       const vibRaw = window.localStorage.getItem(WEB_VIBRATION_STORAGE_KEY);
+      const themeRaw = window.localStorage.getItem(WEB_THEME_STORAGE_KEY);
+      const langRaw = window.localStorage.getItem(WEB_LANG_STORAGE_KEY);
       return {
         playerName: name,
         avatarId: avatar,
         avatarBg,
         soundEnabled: soundRaw === null ? undefined : soundRaw !== 'false',
         vibrationEnabled: vibRaw === null ? undefined : vibRaw !== 'false',
+        themePreference: parseThemePreference(themeRaw),
+        language: parseLanguage(langRaw),
       };
     }
 
@@ -63,6 +96,8 @@ function readRawProfile(): RawProfileData {
       avatarBg?: unknown;
       soundEnabled?: unknown;
       vibrationEnabled?: unknown;
+      themePreference?: unknown;
+      language?: unknown;
     };
     return {
       playerName:
@@ -79,6 +114,8 @@ function readRawProfile(): RawProfileData {
         typeof parsed?.vibrationEnabled === 'boolean'
           ? parsed.vibrationEnabled
           : undefined,
+      themePreference: parseThemePreference(parsed?.themePreference),
+      language: parseLanguage(parsed?.language),
     };
   } catch {
     return {};
@@ -119,6 +156,15 @@ function writeRawProfile(profile: RawProfileData): void {
           String(profile.vibrationEnabled)
         );
       }
+      if (profile.themePreference) {
+        window.localStorage.setItem(
+          WEB_THEME_STORAGE_KEY,
+          profile.themePreference
+        );
+      }
+      if (profile.language) {
+        window.localStorage.setItem(WEB_LANG_STORAGE_KEY, profile.language);
+      }
       return;
     }
 
@@ -128,7 +174,9 @@ function writeRawProfile(profile: RawProfileData): void {
       !profile.avatarId &&
       !profile.avatarBg &&
       typeof profile.soundEnabled !== 'boolean' &&
-      typeof profile.vibrationEnabled !== 'boolean'
+      typeof profile.vibrationEnabled !== 'boolean' &&
+      !profile.themePreference &&
+      !profile.language
     ) {
       if (file.exists) {
         file.delete();
@@ -180,6 +228,16 @@ export function loadSavedVibrationEnabled(): boolean {
   return vibrationEnabled ?? true;
 }
 
+export function loadSavedThemePreference(): ThemePreference {
+  const { themePreference } = readRawProfile();
+  return themePreference ?? 'system';
+}
+
+export function loadSavedLanguage(): AppLanguage {
+  const { language } = readRawProfile();
+  return language ?? detectDeviceLanguage();
+}
+
 /**
  * Persists the player's nickname strictly on-device in the app sandbox.
  */
@@ -229,5 +287,21 @@ export function saveVibrationEnabledLocal(enabled: boolean): void {
   writeRawProfile({
     ...current,
     vibrationEnabled: enabled,
+  });
+}
+
+export function saveThemePreferenceLocal(pref: ThemePreference): void {
+  const current = readRawProfile();
+  writeRawProfile({
+    ...current,
+    themePreference: pref,
+  });
+}
+
+export function saveLanguageLocal(language: AppLanguage): void {
+  const current = readRawProfile();
+  writeRawProfile({
+    ...current,
+    language,
   });
 }

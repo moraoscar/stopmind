@@ -1,5 +1,6 @@
-import { normalizeWord } from '@stopmind/shared';
+import { AppLanguage, normalizeWord } from '@stopmind/shared';
 import { fetchHintViaBackend } from './apiValidator';
+import { getMultilingualOfflineWords } from './wordBank';
 
 // Built-in offline Spanish STOP! hint dictionary (works 100% on local WiFi without internet)
 type CategoryHints = Record<string, string[]>;
@@ -280,28 +281,52 @@ function resolveCategoryBucket(category: string): string | null {
 }
 
 /**
- * Returns a real Spanish word for (category, letter) instantly offline,
+ * Pure offline word pool lookup for a (language, category, letter) tuple.
+ * Shared by offline hints and Solo vs. Bot AI opponents.
+ */
+export function getOfflineWordCandidates(
+  category: string,
+  letter: string,
+  lang: AppLanguage = 'es'
+): string[] {
+  const normLetter = normalizeWord(letter).slice(0, 1);
+  if (!normLetter) return [];
+
+  if (lang !== 'es') {
+    const ml = getMultilingualOfflineWords(lang, category, normLetter);
+    if (ml.length > 0) return ml;
+  }
+
+  const bucket = resolveCategoryBucket(category);
+  if (bucket) {
+    const options = DICT[bucket]?.[normLetter];
+    if (options && options.length > 0) return options;
+  }
+
+  return [];
+}
+
+/**
+ * Returns a real word for (category, letter, lang) instantly offline,
  * or asks the secure StopMind! backend for custom categories when available.
  */
 export async function getWordHint(params: {
   category: string;
   letter: string;
+  lang?: AppLanguage;
   currentValue?: string;
 }): Promise<string | null> {
-  const { category, letter, currentValue = '' } = params;
+  const { category, letter, lang = 'es', currentValue = '' } = params;
   const normLetter = normalizeWord(letter).slice(0, 1);
   if (!normLetter) return null;
 
-  const bucket = resolveCategoryBucket(category);
-  if (bucket) {
-    const options = DICT[bucket]?.[normLetter];
-    if (options && options.length > 0) {
-      const currentNorm = normalizeWord(currentValue);
-      const filtered = options.filter((w) => normalizeWord(w) !== currentNorm);
-      const pool = filtered.length > 0 ? filtered : options;
-      return pool[Math.floor(Math.random() * pool.length)];
-    }
+  const options = getOfflineWordCandidates(category, normLetter, lang);
+  if (options.length > 0) {
+    const currentNorm = normalizeWord(currentValue);
+    const filtered = options.filter((w) => normalizeWord(w) !== currentNorm);
+    const pool = filtered.length > 0 ? filtered : options;
+    return pool[Math.floor(Math.random() * pool.length)];
   }
 
-  return fetchHintViaBackend({ category, letter });
+  return fetchHintViaBackend({ category, letter, lang });
 }

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { canonicalizeInput } from '@stopmind/shared';
 
-// Strict Spanish word whitelist — neutralizes LLM01 Prompt Injection characters
+// Strict multilingual word whitelist (ES/EN/PT) — neutralizes LLM01 Prompt Injection
 // (no quotes, braces, colons, newlines, brackets, or instruction punctuation)
-const SAFE_WORD_REGEX = /^[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ\s-]{1,32}$/;
-const SAFE_CATEGORY_REGEX = /^[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ\s/-]{2,32}$/;
+const SAFE_WORD_REGEX = /^[a-zA-ZáéíóúüñãõâêîôûàçÁÉÍÓÚÜÑÃÕÂÊÎÔÛÀÇ\s'-]{1,32}$/;
+const SAFE_CATEGORY_REGEX = /^[a-zA-ZáéíóúüñãõâêîôûàçÁÉÍÓÚÜÑÃÕÂÊÎÔÛÀÇ\s/'-]{2,32}$/;
 const SAFE_LETTER_REGEX = /^[A-ZÑ]$/;
+const LanguageSchema = z.enum(['es', 'en', 'pt']).optional().default('es');
 
 const canonicalString = (maxLen: number) =>
   z
@@ -33,6 +34,7 @@ export const ValidateWordItemSchema = z
 export const ValidateRoundRequestSchema = z
   .object({
     items: z.array(ValidateWordItemSchema).min(1).max(20),
+    lang: LanguageSchema,
   })
   .strict();
 
@@ -45,6 +47,7 @@ export const HintRequestSchema = z
       .string()
       .transform((v) => canonicalizeInput(v).toUpperCase())
       .pipe(z.string().regex(SAFE_LETTER_REGEX)),
+    lang: LanguageSchema,
   })
   .strict();
 
@@ -56,6 +59,7 @@ export const DefineWordRequestSchema = z
     word: canonicalString(32).pipe(
       z.string().regex(SAFE_WORD_REGEX, 'Palabra con caracteres no permitidos')
     ),
+    lang: LanguageSchema,
   })
   .strict();
 

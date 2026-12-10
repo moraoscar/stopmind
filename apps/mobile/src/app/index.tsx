@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Animated,
   Keyboard,
@@ -13,14 +13,22 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import {
+  AppLanguage,
+  DEFAULT_CATEGORIES_BY_LANG,
+  getDefaultCategoriesForLanguage,
+  getStopAlphabetForLanguage,
+} from '@stopmind/shared';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AvatarPickerModal } from '../components/AvatarPickerModal';
 import { BlurredWordsBackdrop } from '../components/BlurredWordsBackdrop';
 import { PlayerAvatar } from '../components/PlayerAvatar';
 import { useGame } from '../context/GameContext';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   LETTER_SPACING,
@@ -31,6 +39,12 @@ import {
 } from '../theme/tokens';
 import { notifyRoundStart } from '../utils/gameFeedback';
 import { promptStoreReviewManually } from '../utils/storeReview';
+
+const LANG_OPTIONS: { code: AppLanguage; label: string; flag: string }[] = [
+  { code: 'es', label: 'ES', flag: '🇪🇸' },
+  { code: 'en', label: 'EN', flag: '🇺🇸' },
+  { code: 'pt', label: 'PT', flag: '🇧🇷' },
+];
 
 export default function HomeScreen() {
   const {
@@ -44,13 +58,40 @@ export default function HomeScreen() {
     setSoundEnabled,
     vibrationEnabled,
     setVibrationEnabled,
+    config,
+    updateConfig,
   } = useGame();
+  const { colors, isDark, themePreference, cycleThemePreference } = useTheme();
+  const { language, setLanguage, t } = useI18n();
+  const styles = useMemo(() => createStyles(colors, isDark), [colors, isDark]);
+
   const { height } = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
   const [playScale] = useState(() => new Animated.Value(1));
 
   const isCompactScreen = height < 740;
+
+  // Keep default game config language aligned with the user's selected language
+  useEffect(() => {
+    if (config.language !== language) {
+      const prevDefaults = Object.values(DEFAULT_CATEGORIES_BY_LANG).map((arr) =>
+        arr.join('|')
+      );
+      const isUsingDefaultCats = prevDefaults.includes(
+        config.categories.join('|')
+      );
+      updateConfig({
+        language,
+        ...(isUsingDefaultCats
+          ? {
+              categories: getDefaultCategoriesForLanguage(language),
+              allowedLetters: getStopAlphabetForLanguage(language),
+            }
+          : {}),
+      });
+    }
+  }, [config.categories, config.language, language, updateConfig]);
 
   useEffect(() => {
     const showEvent =
@@ -90,9 +131,20 @@ export default function HomeScreen() {
   const baseOuterSize = playDims.outer;
   const baseMiddleSize = playDims.middle;
   const baseCircleSize = playDims.inner;
-
-  // Shrink layout footprint while keyboard is open so JUGAR never collides with Join on iPhone 12 / SE
   const stageHeight = keyboardVisible ? 132 : baseOuterSize;
+
+  const themeIcon =
+    themePreference === 'dark'
+      ? 'moon'
+      : themePreference === 'light'
+        ? 'sunny'
+        : 'contrast';
+  const themeLabel =
+    themePreference === 'dark'
+      ? t('home.themeDark')
+      : themePreference === 'light'
+        ? t('home.themeLight')
+        : t('home.themeAuto');
 
   return (
     <View style={styles.root}>
@@ -118,6 +170,56 @@ export default function HomeScreen() {
                 keyboardVisible && styles.topSectionCompact,
               ]}
             >
+              {/* Compact Language + Theme top bar */}
+              {!keyboardVisible && (
+                <View style={styles.topPrefsRow}>
+                  <View style={styles.langGroup}>
+                    {LANG_OPTIONS.map((opt) => {
+                      const active = language === opt.code;
+                      return (
+                        <Pressable
+                          key={opt.code}
+                          onPress={() => setLanguage(opt.code)}
+                          style={[
+                            styles.langPill,
+                            active && styles.langPillActive,
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${t('home.langLabel')} ${opt.label}`}
+                        >
+                          <Text style={styles.langFlag}>{opt.flag}</Text>
+                          <Text
+                            style={[
+                              styles.langText,
+                              active && styles.langTextActive,
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Pressable
+                    onPress={cycleThemePreference}
+                    style={[
+                      styles.themeChip,
+                      isDark && styles.themeChipDark,
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Tema ${themeLabel}`}
+                  >
+                    <Ionicons
+                      name={themeIcon}
+                      size={14}
+                      color={isDark ? colors.amber : colors.indigo}
+                    />
+                    <Text style={styles.themeChipText}>{themeLabel}</Text>
+                  </Pressable>
+                </View>
+              )}
+
               <View style={styles.logoBadge}>
                 <Text
                   style={[
@@ -129,9 +231,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
               {!keyboardVisible && (
-                <Text style={styles.tagline}>
-                  Llena las categorías antes de que se acabe el tiempo
-                </Text>
+                <Text style={styles.tagline}>{t('home.tagline')}</Text>
               )}
 
               <View style={styles.nameCard}>
@@ -151,8 +251,8 @@ export default function HomeScreen() {
                   style={styles.nameInput}
                   value={playerName}
                   onChangeText={setPlayerName}
-                  placeholder="Tu nombre"
-                  placeholderTextColor={COLORS.slate}
+                  placeholder={t('home.namePlaceholder')}
+                  placeholderTextColor={colors.slate}
                   maxLength={22}
                   returnKeyType="done"
                   onSubmitEditing={Keyboard.dismiss}
@@ -162,18 +262,21 @@ export default function HomeScreen() {
                     <Ionicons
                       name="close-circle"
                       size={18}
-                      color={COLORS.slate}
+                      color={colors.slate}
                     />
                   </Pressable>
                 )}
               </View>
             </View>
 
-            {/* Centerpiece: Large Circular JUGAR Button (scales down smoothly when keyboard opens) */}
+            {/* Centerpiece: Large Circular PLAY Button */}
             <View
               style={[
                 styles.centerStage,
-                { minHeight: stageHeight, maxHeight: keyboardVisible ? 148 : undefined },
+                {
+                  minHeight: stageHeight,
+                  maxHeight: keyboardVisible ? 148 : undefined,
+                },
               ]}
             >
               <Animated.View
@@ -212,7 +315,7 @@ export default function HomeScreen() {
                       pressed && styles.playCirclePressed,
                     ]}
                     accessibilityRole="button"
-                    accessibilityLabel="Jugar"
+                    accessibilityLabel={t('home.playBtn')}
                   >
                     <Ionicons
                       name="play"
@@ -226,14 +329,14 @@ export default function HomeScreen() {
                         isCompactScreen && styles.playLabelCompact,
                       ]}
                     >
-                      JUGAR
+                      {t('home.playBtn')}
                     </Text>
                   </Pressable>
                 </View>
               </Animated.View>
             </View>
 
-            {/* Secondary WiFi LAN Join CTA */}
+            {/* Secondary Join CTA & quick preferences */}
             <View
               style={[
                 styles.bottomSection,
@@ -255,19 +358,19 @@ export default function HomeScreen() {
                   <Ionicons
                     name="qr-code-outline"
                     size={20}
-                    color={COLORS.indigo}
+                    color={colors.indigo}
                   />
                 </View>
                 <View style={styles.joinTextWrap}>
-                  <Text style={styles.joinTitle}>Unirse a una partida</Text>
+                  <Text style={styles.joinTitle}>{t('home.joinBtn')}</Text>
                   <Text style={styles.joinSub}>
-                    Escanear QR o ingresar código WiFi
+                    {t('join.scanQr')} · {t('join.tabOnline')} / {t('join.tabLan')}
                   </Text>
                 </View>
                 <Ionicons
                   name="chevron-forward"
                   size={20}
-                  color={COLORS.inkMuted}
+                  color={colors.inkMuted}
                 />
               </Pressable>
 
@@ -289,12 +392,12 @@ export default function HomeScreen() {
                         ]}
                         accessibilityRole="switch"
                         accessibilityState={{ checked: soundEnabled }}
-                        accessibilityLabel="Sonido de partida"
+                        accessibilityLabel={t('home.sound')}
                       >
                         <Ionicons
                           name={soundEnabled ? 'volume-high' : 'volume-mute'}
                           size={14}
-                          color={soundEnabled ? COLORS.indigo : COLORS.inkMuted}
+                          color={soundEnabled ? colors.indigo : colors.inkMuted}
                         />
                         <Text
                           style={[
@@ -302,7 +405,7 @@ export default function HomeScreen() {
                             soundEnabled && styles.feedbackChipTextOn,
                           ]}
                         >
-                          Sonido {soundEnabled ? 'ON' : 'OFF'}
+                          {t('home.sound')} {soundEnabled ? 'ON' : 'OFF'}
                         </Text>
                       </Pressable>
 
@@ -320,12 +423,18 @@ export default function HomeScreen() {
                         ]}
                         accessibilityRole="switch"
                         accessibilityState={{ checked: vibrationEnabled }}
-                        accessibilityLabel="Vibración al iniciar ronda"
+                        accessibilityLabel={t('home.vibration')}
                       >
                         <Ionicons
-                          name={vibrationEnabled ? 'pulse' : 'notifications-off-outline'}
+                          name={
+                            vibrationEnabled
+                              ? 'pulse'
+                              : 'notifications-off-outline'
+                          }
                           size={14}
-                          color={vibrationEnabled ? COLORS.indigo : COLORS.inkMuted}
+                          color={
+                            vibrationEnabled ? colors.indigo : colors.inkMuted
+                          }
                         />
                         <Text
                           style={[
@@ -333,18 +442,11 @@ export default function HomeScreen() {
                             vibrationEnabled && styles.feedbackChipTextOn,
                           ]}
                         >
-                          Vibración {vibrationEnabled ? 'ON' : 'OFF'}
+                          {t('home.vibration')} {vibrationEnabled ? 'ON' : 'OFF'}
                         </Text>
                       </Pressable>
                     </View>
                   )}
-
-                  <View style={styles.lanBadge}>
-                    <Ionicons name="wifi" size={14} color={COLORS.emerald} />
-                    <Text style={styles.lanBadgeText}>
-                      Multijugador en la misma red WiFi · Sin internet
-                    </Text>
-                  </View>
 
                   <View style={styles.footerLinksRow}>
                     <Pressable
@@ -357,7 +459,7 @@ export default function HomeScreen() {
                       style={styles.privacyLinkBtn}
                     >
                       <Text style={styles.privacyLinkText}>
-                        Política de Privacidad
+                        {t('home.privacy')}
                       </Text>
                     </Pressable>
 
@@ -372,10 +474,10 @@ export default function HomeScreen() {
                           <Ionicons
                             name="star"
                             size={12}
-                            color={COLORS.amber}
+                            color={colors.amber}
                           />
                           <Text style={styles.privacyLinkText}>
-                            Calificar app
+                            {t('home.rateApp')}
                           </Text>
                         </Pressable>
                       </>
@@ -401,236 +503,285 @@ export default function HomeScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  safe: {
-    flex: 1,
-  },
-  flex: {
-    flex: 1,
-  },
-  container: {
-    flex: 1,
-    paddingHorizontal: SPACING.xxxl,
-    paddingVertical: SPACING.xl,
-    justifyContent: 'space-between',
-  },
-  containerKeyboard: {
-    paddingVertical: SPACING.sm,
-  },
-  topSection: {
-    alignItems: 'center',
-    gap: SPACING.md,
-    marginTop: SPACING.base,
-  },
-  topSectionCompact: {
-    gap: SPACING.sm,
-    marginTop: SPACING.xxs,
-  },
-  logoBadge: {
-    backgroundColor: COLORS.ink,
-    paddingHorizontal: SPACING.xxl,
-    paddingVertical: SPACING.sm,
-    borderRadius: RADII.xl,
-    transform: [{ rotate: '-2deg' }],
-    ...SHADOWS.md,
-  },
-  logoText: {
-    color: COLORS.white,
-    fontSize: FONT_SIZES.display,
-    fontWeight: FONT_WEIGHTS.black,
-    letterSpacing: LETTER_SPACING.logo,
-  },
-  logoTextCompact: {
-    fontSize: FONT_SIZES.h2,
-    letterSpacing: LETTER_SPACING.brand,
-  },
-  tagline: {
-    fontSize: FONT_SIZES.base,
-    color: COLORS.ink,
-    opacity: 0.78,
-    textAlign: 'center',
-    fontWeight: FONT_WEIGHTS.semibold,
-  },
-  nameCard: {
-    marginTop: SPACING.xs,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.md,
-    backgroundColor: COLORS.surfaceTranslucent,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADII.pill,
-    paddingLeft: SPACING.sm,
-    paddingRight: SPACING.lg,
-    paddingVertical: SPACING.xs,
-    width: '84%',
-    maxWidth: 300,
-    ...SHADOWS.sm,
-  },
-  nameInput: {
-    flex: 1,
-    fontSize: FONT_SIZES.body,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.ink,
-    padding: 0,
-  },
-  centerStage: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outerRing: {
-    backgroundColor: COLORS.stopRedRingOuter,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  middleRing: {
-    backgroundColor: COLORS.stopRedRingMiddle,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playCircle: {
-    backgroundColor: COLORS.stopRed,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 5,
-    borderColor: COLORS.white,
-    ...SHADOWS.stopButton,
-  },
-  playCirclePressed: {
-    transform: [{ scale: 0.94 }],
-    backgroundColor: COLORS.stopRedDark,
-  },
-  playIcon: {
-    marginLeft: SPACING.xxs,
-    marginBottom: 2,
-  },
-  playLabel: {
-    color: COLORS.white,
-    fontSize: FONT_SIZES.title,
-    fontWeight: FONT_WEIGHTS.black,
-    letterSpacing: LETTER_SPACING.play,
-  },
-  playLabelCompact: {
-    fontSize: FONT_SIZES.h2,
-  },
-  bottomSection: {
-    gap: SPACING.lg,
-    marginBottom: SPACING.xs,
-  },
-  bottomSectionCompact: {
-    gap: 0,
-    marginBottom: SPACING.xxs,
-  },
-  joinButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.base,
-    backgroundColor: COLORS.surfaceTranslucent,
-    borderRadius: RADII.xxl,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    ...SHADOWS.sm,
-  },
-  joinButtonCompact: {
-    paddingVertical: SPACING.base - 1,
-    paddingHorizontal: SPACING.lg,
-  },
-  joinButtonPressed: {
-    backgroundColor: COLORS.surfaceAlt,
-  },
-  joinIconWrap: {
-    width: 42,
-    height: 42,
-    borderRadius: RADII.lg,
-    backgroundColor: COLORS.indigoSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  joinTextWrap: {
-    flex: 1,
-  },
-  joinTitle: {
-    fontSize: FONT_SIZES.body,
-    fontWeight: FONT_WEIGHTS.extrabold,
-    color: COLORS.ink,
-  },
-  joinSub: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.inkMuted,
-    marginTop: 1,
-  },
-  feedbackRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-  },
-  feedbackChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: SPACING.xs,
-    borderRadius: RADII.pill,
-    backgroundColor: COLORS.surfaceTranslucent,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  feedbackChipOn: {
-    backgroundColor: COLORS.indigoSoft,
-    borderColor: COLORS.indigoBorder,
-  },
-  feedbackChipText: {
-    fontSize: FONT_SIZES.xs,
-    fontWeight: FONT_WEIGHTS.bold,
-    color: COLORS.inkMuted,
-  },
-  feedbackChipTextOn: {
-    color: COLORS.indigo,
-  },
-  lanBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.xs,
-  },
-  lanBadgeText: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.ink,
-    opacity: 0.72,
-    fontWeight: FONT_WEIGHTS.semibold,
-  },
-  footerLinksRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: SPACING.sm,
-  },
-  footerLinksDot: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.inkMuted,
-    fontWeight: FONT_WEIGHTS.bold,
-  },
-  privacyLinkBtn: {
-    alignItems: 'center',
-    paddingVertical: 2,
-  },
-  rateLinkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACING.xxs,
-    paddingVertical: 2,
-  },
-  privacyLinkText: {
-    fontSize: FONT_SIZES.sm,
-    color: COLORS.indigo,
-    fontWeight: FONT_WEIGHTS.bold,
-    textDecorationLine: 'underline',
-  },
-});
+const createStyles = (colors: AppColors, isDark: boolean) =>
+  StyleSheet.create({
+    root: {
+      flex: 1,
+      backgroundColor: colors.bg,
+    },
+    safe: {
+      flex: 1,
+    },
+    flex: {
+      flex: 1,
+    },
+    container: {
+      flex: 1,
+      paddingHorizontal: SPACING.xxxl,
+      paddingVertical: SPACING.lg,
+      justifyContent: 'space-between',
+    },
+    containerKeyboard: {
+      paddingVertical: SPACING.sm,
+    },
+    topSection: {
+      alignItems: 'center',
+      gap: SPACING.md,
+      marginTop: SPACING.xxs,
+    },
+    topSectionCompact: {
+      gap: SPACING.sm,
+      marginTop: SPACING.xxs,
+    },
+    topPrefsRow: {
+      width: '100%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: SPACING.xxs,
+    },
+    langGroup: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: colors.surfaceTranslucent,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: RADII.pill,
+      padding: 3,
+      gap: 2,
+    },
+    langPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 3,
+      paddingHorizontal: SPACING.sm,
+      paddingVertical: 4,
+      borderRadius: RADII.pill,
+    },
+    langPillActive: {
+      backgroundColor: colors.indigoSoft,
+    },
+    langFlag: {
+      fontSize: 12,
+    },
+    langText: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.inkMuted,
+    },
+    langTextActive: {
+      color: colors.indigo,
+    },
+    themeChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: colors.surfaceTranslucent,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: RADII.pill,
+      paddingHorizontal: SPACING.md,
+      paddingVertical: 6,
+    },
+    themeChipDark: {
+      borderColor: colors.indigoBorder,
+    },
+    themeChipText: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.ink,
+    },
+    logoBadge: {
+      backgroundColor: isDark ? colors.surface : colors.ink,
+      borderWidth: isDark ? 1.5 : 0,
+      borderColor: colors.indigoBorder,
+      paddingHorizontal: SPACING.xxl,
+      paddingVertical: SPACING.sm,
+      borderRadius: RADII.xl,
+      transform: [{ rotate: '-2deg' }],
+      ...SHADOWS.md,
+    },
+    logoText: {
+      color: colors.white,
+      fontSize: FONT_SIZES.display,
+      fontWeight: FONT_WEIGHTS.black,
+      letterSpacing: LETTER_SPACING.logo,
+    },
+    logoTextCompact: {
+      fontSize: FONT_SIZES.h2,
+      letterSpacing: LETTER_SPACING.brand,
+    },
+    tagline: {
+      fontSize: FONT_SIZES.base,
+      color: colors.ink,
+      opacity: 0.82,
+      textAlign: 'center',
+      fontWeight: FONT_WEIGHTS.semibold,
+    },
+    nameCard: {
+      marginTop: SPACING.xxs,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.md,
+      backgroundColor: colors.surfaceTranslucent,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: RADII.pill,
+      paddingLeft: SPACING.sm,
+      paddingRight: SPACING.lg,
+      paddingVertical: SPACING.xs,
+      width: '86%',
+      maxWidth: 310,
+      ...SHADOWS.sm,
+    },
+    nameInput: {
+      flex: 1,
+      fontSize: FONT_SIZES.body,
+      fontWeight: FONT_WEIGHTS.bold,
+      color: colors.ink,
+      padding: 0,
+    },
+    centerStage: {
+      flex: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    outerRing: {
+      backgroundColor: colors.stopRedRingOuter,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    middleRing: {
+      backgroundColor: colors.stopRedRingMiddle,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    playCircle: {
+      backgroundColor: colors.stopRed,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 5,
+      borderColor: colors.white,
+      ...SHADOWS.stopButton,
+    },
+    playCirclePressed: {
+      transform: [{ scale: 0.94 }],
+      backgroundColor: '#C81E1E',
+    },
+    playIcon: {
+      marginLeft: SPACING.xxs,
+      marginBottom: 2,
+    },
+    playLabel: {
+      color: colors.white,
+      fontSize: FONT_SIZES.title,
+      fontWeight: FONT_WEIGHTS.black,
+      letterSpacing: LETTER_SPACING.play,
+    },
+    playLabelCompact: {
+      fontSize: FONT_SIZES.h2,
+    },
+    bottomSection: {
+      gap: SPACING.md,
+      marginBottom: SPACING.xs,
+    },
+    bottomSectionCompact: {
+      gap: 0,
+      marginBottom: SPACING.xxs,
+    },
+    joinButton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.base,
+      backgroundColor: colors.surfaceTranslucent,
+      borderRadius: RADII.xxl,
+      padding: SPACING.lg,
+      borderWidth: 1,
+      borderColor: colors.border,
+      ...SHADOWS.sm,
+    },
+    joinButtonCompact: {
+      paddingVertical: SPACING.base - 1,
+      paddingHorizontal: SPACING.lg,
+    },
+    joinButtonPressed: {
+      backgroundColor: colors.surfaceAlt,
+    },
+    joinIconWrap: {
+      width: 42,
+      height: 42,
+      borderRadius: RADII.lg,
+      backgroundColor: colors.indigoSoft,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    joinTextWrap: {
+      flex: 1,
+    },
+    joinTitle: {
+      fontSize: FONT_SIZES.body,
+      fontWeight: FONT_WEIGHTS.extrabold,
+      color: colors.ink,
+    },
+    joinSub: {
+      fontSize: FONT_SIZES.sm,
+      color: colors.inkMuted,
+      marginTop: 1,
+    },
+    feedbackRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: SPACING.sm,
+    },
+    feedbackChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: SPACING.md,
+      paddingVertical: SPACING.xs,
+      borderRadius: RADII.pill,
+      backgroundColor: colors.surfaceTranslucent,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    feedbackChipOn: {
+      backgroundColor: colors.indigoSoft,
+      borderColor: colors.indigoBorder,
+    },
+    feedbackChipText: {
+      fontSize: FONT_SIZES.xs,
+      fontWeight: FONT_WEIGHTS.bold,
+      color: colors.inkMuted,
+    },
+    feedbackChipTextOn: {
+      color: colors.indigo,
+    },
+    footerLinksRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: SPACING.sm,
+    },
+    footerLinksDot: {
+      fontSize: FONT_SIZES.sm,
+      color: colors.inkMuted,
+      fontWeight: FONT_WEIGHTS.bold,
+    },
+    privacyLinkBtn: {
+      alignItems: 'center',
+      paddingVertical: 2,
+    },
+    rateLinkBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: SPACING.xxs,
+      paddingVertical: 2,
+    },
+    privacyLinkText: {
+      fontSize: FONT_SIZES.sm,
+      color: colors.indigo,
+      fontWeight: FONT_WEIGHTS.bold,
+      textDecorationLine: 'underline',
+    },
+  });

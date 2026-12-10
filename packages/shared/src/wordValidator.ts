@@ -9,6 +9,7 @@ const KEYBOARD_PATTERNS = [
 
 const ALLOWED_TWO_LETTER = new Set([
   'te', 'fe', 'aj', 'lu', 'bo', 'po', 'al', 'li', 'yo', 'tu', 'si', 'no', 'oz', 'io', 'pi',
+  'ox', 'ed', 'jo', 'ty', 'cy', 'pe', 'pa', 'ma', 'va', 'da', 'ra', 'so', 'ba', 'la', 'do', 're', 'mi', 'fa',
 ]);
 
 export function canonicalizeInput(raw: string): string {

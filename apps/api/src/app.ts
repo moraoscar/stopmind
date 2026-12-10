@@ -170,6 +170,8 @@ export function createApiApp(options: CreateAppOptions = {}) {
     }
 
     const items = parsed.data.items;
+    const lang = parsed.data.lang;
+    const langPrefix = lang === 'es' ? '' : `${lang}::`;
     const verdictsById = new Map<number, ApiValidateVerdict>();
     const candidates: GeminiEvalItem[] = [];
 
@@ -186,7 +188,7 @@ export function createApiApp(options: CreateAppOptions = {}) {
         continue;
       }
 
-      const key = makeValidationKey(item.category, item.word);
+      const key = `${langPrefix}${makeValidationKey(item.category, item.word)}`;
       candidates.push({
         id: item.id,
         key,
@@ -227,6 +229,7 @@ export function createApiApp(options: CreateAppOptions = {}) {
       const aiRes = await evaluateWithGemini({
         items: uncached,
         apiKey: secrets.geminiApiKey,
+        lang,
         fetchImpl,
       });
 
@@ -350,6 +353,7 @@ export function createApiApp(options: CreateAppOptions = {}) {
       category: parsed.data.category,
       letter: parsed.data.letter,
       apiKey: secrets.geminiApiKey,
+      lang: parsed.data.lang,
       fetchImpl,
     });
 
@@ -399,8 +403,8 @@ export function createApiApp(options: CreateAppOptions = {}) {
       return c.json({ error: 'Invalid request parameters', traceId }, 400);
     }
 
-    const { category, word } = parsed.data;
-    const cacheKey = makeValidationKey(category, word);
+    const { category, word, lang } = parsed.data;
+    const cacheKey = `${lang === 'es' ? '' : `${lang}::`}${makeValidationKey(category, word)}`;
     const cached = await getCachedDefinition(
       cacheKey,
       dynamoTableName || undefined
@@ -421,6 +425,7 @@ export function createApiApp(options: CreateAppOptions = {}) {
       category,
       word,
       apiKey: secrets.geminiApiKey,
+      lang,
       fetchImpl,
     });
 

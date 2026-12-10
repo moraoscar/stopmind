@@ -1,5 +1,6 @@
 import React, { ComponentRef, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Keyboard,
   KeyboardAvoidingView,
@@ -18,10 +19,13 @@ import {
   startsWithLetter,
 } from '@stopmind/shared';
 import { DuoRailAction, DuoSideRail } from '../components/DuoSideRail';
+import { PlayerAvatar } from '../components/PlayerAvatar';
 import { useGame } from '../context/GameContext';
+import { useI18n } from '../context/I18nContext';
+import { useTheme } from '../context/ThemeContext';
 import { useIphoneDuoRail } from '../hooks/useIphoneDuoRail';
 import {
-  COLORS,
+  AppColors,
   FONT_SIZES,
   FONT_WEIGHTS,
   LETTER_SPACING,
@@ -37,6 +41,8 @@ export default function PlayScreen() {
     config,
     room,
     isHost,
+    isReconnecting,
+    soloBotProgress,
     currentRound,
     totalRounds,
     currentLetter,
@@ -55,6 +61,10 @@ export default function PlayScreen() {
 
   const activeConfig = room?.config ?? config;
   const duoRail = useIphoneDuoRail();
+  const { colors } = useTheme();
+  const { t } = useI18n();
+  const COLORS = colors;
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const categories = useMemo(
     () => activeConfig.categories,
     [activeConfig.categories]
@@ -354,24 +364,56 @@ export default function PlayScreen() {
 
             <View style={styles.roundsInfo}>
               <Text style={styles.roundPrimary}>
-                Ronda {currentRound} de {totalRounds}
+                {t('play.roundBadge', {
+                  current: currentRound,
+                  total: totalRounds,
+                })}
               </Text>
               <Text style={styles.roundSecondary}>
-                {roundsPlayedBefore === 0
-                  ? 'Primera ronda'
-                  : `${roundsPlayedBefore} ${roundsPlayedBefore === 1 ? 'jugada' : 'jugadas'}`}
                 {room && room.players.length > 1
-                  ? ` · ${room.players.length} jugadores`
-                  : ''}
+                  ? `${room.players.length} ${t('common.players')}`
+                  : soloBotProgress.length > 0
+                    ? `VS ${soloBotProgress.length} Bot${soloBotProgress.length > 1 ? 's' : ''}`
+                    : `${t('play.filledProgress', { filled: filledCount, total: categories.length })}`}
               </Text>
             </View>
           </View>
 
           <View style={styles.letterBadge}>
-            <Text style={styles.letterLabel}>LETRA</Text>
+            <Text style={styles.letterLabel}>
+              {t('common.letter').toUpperCase()}
+            </Text>
             <Text style={styles.letterValue}>{currentLetter || '—'}</Text>
           </View>
         </View>
+
+        {isReconnecting && (
+          <View style={styles.reconnectBar}>
+            <ActivityIndicator size="small" color={COLORS.amberDark} />
+            <Text style={styles.reconnectText}>{t('play.reconnecting')}</Text>
+          </View>
+        )}
+
+        {soloBotProgress.length > 0 && (
+          <View style={styles.botsProgressRow}>
+            {soloBotProgress.map((bot) => (
+              <View key={bot.id} style={styles.botChip}>
+                <PlayerAvatar
+                  avatarId={bot.avatarId}
+                  bgId={bot.avatarBg}
+                  fallbackName={bot.name}
+                  size={20}
+                />
+                <Text style={styles.botChipName} numberOfLines={1}>
+                  {bot.name}
+                </Text>
+                <Text style={styles.botChipCount}>
+                  {bot.filledCount}/{categories.length}
+                </Text>
+              </View>
+            ))}
+          </View>
+        )}
 
         {/* Progress Strip */}
         <View style={styles.progressBarWrap}>
@@ -463,23 +505,25 @@ export default function PlayScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {trimmed || 'Toca para ingresar palabra…'}
+                    {trimmed || t('play.placeholderAny')}
                   </Text>
                 </View>
 
                 {wrongLetter ? (
                   <View style={styles.warnBadge}>
                     <Text style={styles.warnBadgeText}>
-                      No es {currentLetter}
+                      ≠ {currentLetter}
                     </Text>
                   </View>
                 ) : repeatedFrom ? (
                   <View style={styles.warnBadge}>
-                    <Text style={styles.warnBadgeText}>Repetida</Text>
+                    <Text style={styles.warnBadgeText}>
+                      {t('play.repeatedTag')}
+                    </Text>
                   </View>
                 ) : isSelected ? (
                   <View style={styles.editingPill}>
-                    <Text style={styles.editingPillText}>Activa</Text>
+                    <Text style={styles.editingPillText}>●</Text>
                   </View>
                 ) : null}
               </Pressable>
@@ -510,7 +554,7 @@ export default function PlayScreen() {
               </Text>
               {activeCrossCatDuplicate ? (
                 <Text style={[styles.dockHint, styles.dockHintWarn]}>
-                  Ya usada en &ldquo;{activeCrossCatDuplicate}&rdquo; (0 pts)
+                  {t('play.repeatedHint', { category: activeCrossCatDuplicate })}
                 </Text>
               ) : validateLetter && currentLetter ? (
                 <Text
@@ -520,8 +564,8 @@ export default function PlayScreen() {
                   ]}
                 >
                   {activeWrongLetter
-                    ? `Debe empezar con "${currentLetter}"`
-                    : `Letra "${currentLetter}"`}
+                    ? t('play.wrongLetterHint', { letter: currentLetter })
+                    : `${t('common.letter')} "${currentLetter}"`}
                 </Text>
               ) : null}
             </View>
@@ -536,11 +580,11 @@ export default function PlayScreen() {
                   (isInputBlocked || hintBusy) && styles.helpBtnDisabled,
                 ]}
                 accessibilityRole="button"
-                accessibilityLabel="Pedir ayuda"
+                accessibilityLabel={t('play.hintBtn')}
               >
-                <Ionicons name="bulb" size={14} color="#92400E" />
+                <Ionicons name="bulb" size={14} color={COLORS.amberText} />
                 <Text style={styles.helpBtnText}>
-                  Ayuda ({hintBadgeLabel})
+                  {t('play.hintBtn')} ({hintBadgeLabel})
                 </Text>
                 {hintsUsed > 0 && (
                   <View style={styles.helpCountPill}>
@@ -564,7 +608,11 @@ export default function PlayScreen() {
                 style={styles.textInput}
                 value={activeValue}
                 onChangeText={(text) => setAnswer(activeCategory, text)}
-                placeholder={`Escribe un(a) ${activeCategory.toLowerCase()}…`}
+                placeholder={
+                  validateLetter && currentLetter
+                    ? t('play.placeholder', { letter: currentLetter })
+                    : t('play.placeholderAny')
+                }
                 placeholderTextColor={COLORS.slate}
                 editable={!isInputBlocked}
                 autoCapitalize="sentences"
@@ -634,16 +682,16 @@ export default function PlayScreen() {
                 />
               </View>
               <Text style={styles.stopHeadline}>
-                {stopBanner.reason === 'stop' ? '¡STOP!' : '¡TIEMPO AGOTADO!'}
+                {stopBanner.reason === 'stop'
+                  ? t('play.stopBtn')
+                  : t('play.timeUp')}
               </Text>
               <Text style={styles.stopMessage}>
                 {stopBanner.reason === 'stop' && stopBanner.stoppedByName
-                  ? `${stopBanner.stoppedByName} detuvo la ronda.`
-                  : 'Se acabó el tiempo de la ronda.'}
+                  ? t('play.stopBy', { name: stopBanner.stoppedByName })
+                  : t('play.timeUp')}
               </Text>
-              <Text style={styles.stopSub}>
-                Inputs bloqueados · Revisando palabras y calculando puntos…
-              </Text>
+              <Text style={styles.stopSub}>{t('play.scoringWait')}</Text>
             </View>
           </View>
         )}
@@ -693,7 +741,55 @@ export default function PlayScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
+  reconnectBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SPACING.xs,
+    backgroundColor: COLORS.amberSoft,
+    paddingVertical: SPACING.xs,
+    paddingHorizontal: SPACING.base,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.amberBorder,
+  },
+  reconnectText: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.extrabold,
+    color: COLORS.amberDark,
+  },
+  botsProgressRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: SPACING.xs,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.xs,
+  },
+  botChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.pill,
+    paddingLeft: 4,
+    paddingRight: 8,
+    paddingVertical: 3,
+  },
+  botChipName: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.bold,
+    color: COLORS.ink,
+    maxWidth: 92,
+  },
+  botChipCount: {
+    fontSize: FONT_SIZES.xs,
+    fontWeight: FONT_WEIGHTS.black,
+    color: COLORS.indigo,
+  },
   safe: {
     flex: 1,
     backgroundColor: COLORS.bg,

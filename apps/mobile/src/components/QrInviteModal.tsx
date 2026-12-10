@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   Modal,
   Pressable,
@@ -10,8 +10,9 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import QRCode from 'react-native-qrcode-svg';
+import { useTheme } from '../context/ThemeContext';
 import {
-  COLORS,
+  AppColors,
   FONTS,
   FONT_SIZES,
   FONT_WEIGHTS,
@@ -43,6 +44,9 @@ export function QrInviteModal({
   players,
   isOnline = false,
 }: QrInviteModalProps) {
+  const { colors } = useTheme();
+  const COLORS = colors;
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const handleShareInvite = () => {
     if (!roomCode) return;
     const shareLink = buildShareableJoinLink(wsUrl, roomCode, isOnline);
@@ -194,7 +198,8 @@ export function QrInviteModal({
   );
 }
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: AppColors) =>
+  StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: COLORS.overlay,

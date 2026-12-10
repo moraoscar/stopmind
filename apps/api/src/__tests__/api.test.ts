@@ -326,3 +326,88 @@ test('POST /v1/kpi-event records whitelisted zero-PII counters and rejects unkno
   assert.equal(counters.roomsOnline, 1);
   assert.equal(counters.debatesRejected, 1);
 });
+
+test('Multilingual validation & definition (EN & PT) isolate cache keys and allow Portuguese diacritics', async () => {
+  clearMemoryCache();
+  resetMemoryRateLimits();
+
+  let geminiCalls = 0;
+  let lastSystemPrompt = '';
+  const app = createApiApp({
+    secretsLoader: mockSecrets,
+    fetchImpl: async (_url, init) => {
+      geminiCalls += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        systemInstruction?: { parts?: { text?: string }[] };
+      };
+      lastSystemPrompt = body.systemInstruction?.parts?.[0]?.text ?? '';
+
+      if (lastSystemPrompt.includes('dictionary') || lastSystemPrompt.includes('dicionário')) {
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      text: JSON.stringify({
+                        exists: true,
+                        definition: 'Fruta muito popular em português.',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify({
+                      items: [{ id: 0, valid: true, reason: '' }],
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  const enRes = await app.request('/v1/validate-round', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      lang: 'en',
+      items: [{ id: 0, category: 'Animal', word: 'Monkey' }],
+    }),
+  });
+  assert.equal(enRes.status, 200);
+  assert.match(lastSystemPrompt, /strict-spelling judge/i);
+  assert.equal(geminiCalls, 1);
+
+  const ptDefRes = await app.request('/v1/define-word', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      lang: 'pt',
+      category: 'Fruta',
+      word: 'Maçã',
+    }),
+  });
+  assert.equal(ptDefRes.status, 200);
+  const ptDefBody = (await ptDefRes.json()) as { exists: boolean; definition: string };
+  assert.equal(ptDefBody.exists, true);
+  assert.match(ptDefBody.definition, /Fruta/);
+});

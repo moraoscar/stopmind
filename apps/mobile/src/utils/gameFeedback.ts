@@ -1,6 +1,7 @@
 import { Platform, Vibration } from 'react-native';
 import type { AudioMode, AudioPlayer, AudioSource } from 'expo-audio';
 import * as Haptics from 'expo-haptics';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 
 type SoundKind = 'countdownTick' | 'roundStart' | 'roundStop' | 'roundWin';
 
@@ -38,6 +39,9 @@ function getExpoAudio(): ExpoAudioRuntime | null {
   if (Platform.OS === 'web') return null;
   if (expoAudioResolved) return expoAudioMod;
   expoAudioResolved = true;
+  if (!requireOptionalNativeModule('ExpoAudio')) {
+    return null;
+  }
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const mod = require('expo-audio') as Partial<ExpoAudioRuntime>;
