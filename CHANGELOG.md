@@ -11,7 +11,11 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
-### Novedades para usuarios *(borrador listo para v1.3.0 en App Store / Google Play)*
+---
+
+## [1.3.0] - 2026-12-10
+
+### Novedades para usuarios *(listo para App Store / Google Play)*
 ```text
 ¡STOPMind! da un gran salto en la versión 1.3.0!
 

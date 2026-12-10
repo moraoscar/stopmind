@@ -3,7 +3,7 @@
     "name": "StopMind!",
     "slug": "stopmind",
     "scheme": "stopmind",
-    "version": "1.2.3",
+    "version": "1.3.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
@@ -28,7 +28,7 @@
     },
     "android": {
       "package": "com.cxvone.stopmind",
-      "versionCode": 8,
+      "versionCode": 9,
       "adaptiveIcon": {
         "backgroundColor": "#001C55",
         "foregroundImage": "./assets/android-icon-foreground.png",
