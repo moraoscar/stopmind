@@ -15,7 +15,7 @@
       "executor": "nx:run-commands",
       "options": {
         "cwd": "apps/mobile",
-        "command": "npx expo run:ios"
+        "command": "node ../../scripts/xcode-env.mjs -- npx expo run:ios"
       }
     },
     "android": {

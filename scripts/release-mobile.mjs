@@ -20,6 +20,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  detectXcodeVersion,
+  resolveXcodeDeveloperDir,
+} from './xcode-env.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -281,11 +285,16 @@ function validateConfig(opts, envMap) {
     keyPassword: getEnv(envMap, 'ANDROID_KEY_PASSWORD'),
   };
 
+  const xcodeInfo = resolveXcodeDeveloperDir(envMap);
+
   const ios = {
     teamId: getEnv(envMap, 'IOS_TEAM_ID', '3NPWZ6L7JU'),
     apiKeyId: getEnv(envMap, 'ASC_API_KEY_ID'),
     apiIssuerId: getEnv(envMap, 'ASC_API_ISSUER_ID'),
     apiKeyPath: expandHome(getEnv(envMap, 'ASC_API_KEY_PATH')),
+    developerDir: xcodeInfo.developerDir,
+    developerDirSource: xcodeInfo.source,
+    xcodeVersion: opts.runIos ? detectXcodeVersion(xcodeInfo.developerDir) : '',
   };
 
   if (opts.runAndroid) {
@@ -346,6 +355,11 @@ function validateConfig(opts, envMap) {
   if (opts.runIos) {
     if (process.platform !== 'darwin') {
       errors.push('La compilación de iOS solo puede ejecutarse en macOS.');
+    }
+    if (xcodeInfo.configuredInvalidPath) {
+      errors.push(
+        `IOS_DEVELOPER_DIR / DEVELOPER_DIR no apunta a un Xcode válido: ${xcodeInfo.configuredInvalidPath}`
+      );
     }
     if (!commandExists('xcodebuild') || !commandExists('xcrun')) {
       errors.push('Xcode Command Line Tools (xcodebuild/xcrun) no están disponibles.');
@@ -426,6 +440,18 @@ function main() {
   }
   logOk('Credenciales, archivos de firma y herramientas nativas verificados.');
 
+  const iosExecEnv = ios.developerDir
+    ? buildExecEnv({ DEVELOPER_DIR: ios.developerDir })
+    : buildExecEnv();
+
+  if (opts.runIos) {
+    logInfo(
+      `Xcode: ${ANSI.bold}${ios.xcodeVersion || 'sistema'}${ANSI.reset}${
+        ios.developerDir ? ` (${ios.developerDir})` : ''
+      }`
+    );
+  }
+
   const releaseFolderName = `v${version}-ios${iosBuild}-and${androidVersionCode}`;
   const outDir = path.join(RELEASES_DIR, releaseFolderName);
 
@@ -472,6 +498,7 @@ function main() {
           : ['--platform', 'ios'];
     runStep('npx', ['expo', 'prebuild', '--no-install', ...platforms], {
       cwd: MOBILE_DIR,
+      env: iosExecEnv,
     });
     logOk('Proyectos nativos sincronizados con apps/mobile/app.json.');
   }
@@ -566,7 +593,7 @@ function main() {
       !fs.existsSync(path.join(IOS_DIR, 'Pods'))
     ) {
       logInfo('Instalando CocoaPods para generar StopMind.xcworkspace...');
-      runStep('pod', ['install'], { cwd: IOS_DIR });
+      runStep('pod', ['install'], { cwd: IOS_DIR, env: iosExecEnv });
     }
 
     const archivePath = path.join(outDir, `StopMind-v${version}-b${iosBuild}.xcarchive`);
@@ -615,6 +642,7 @@ function main() {
       ],
       {
         cwd: IOS_DIR,
+        env: iosExecEnv,
         displayArgs: [
           '-workspace',
           'StopMind.xcworkspace',
@@ -647,6 +675,7 @@ function main() {
       ],
       {
         cwd: IOS_DIR,
+        env: iosExecEnv,
         displayArgs: [
           '-exportArchive',
           '-archivePath',
@@ -692,6 +721,7 @@ function main() {
         ],
         {
           cwd: ROOT_DIR,
+          env: iosExecEnv,
           displayArgs: [
             'altool',
             '--upload-app',
