@@ -457,6 +457,17 @@ export function createApiApp(options: CreateAppOptions = {}) {
       });
     }
 
+    logAuditEvent({
+      module: 'define-word',
+      action: 'WORD_DEFINE_UNAVAILABLE',
+      severity: 'WARNING',
+      clientIp,
+      actorId: clientId,
+      traceId,
+      pepper: secrets.logPepper,
+      details: { lang },
+    });
+
     return c.json({ definition: null, exists: false });
   });
 

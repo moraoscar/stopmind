@@ -411,3 +411,72 @@ test('Multilingual validation & definition (EN & PT) isolate cache keys and allo
   assert.equal(ptDefBody.exists, true);
   assert.match(ptDefBody.definition, /Fruta/);
 });
+
+test('POST /v1/define-word falls back across Gemini models on 503/truncated JSON and tolerates extra keys + thought parts', async () => {
+  clearMemoryCache();
+  resetMemoryRateLimits();
+
+  let callCount = 0;
+  const app = createApiApp({
+    secretsLoader: mockSecrets,
+    fetchImpl: async () => {
+      callCount += 1;
+      if (callCount === 1) {
+        // Model #1 simulates transient 503 overload
+        return new Response('Service Unavailable', { status: 503 });
+      }
+      if (callCount === 2) {
+        // Model #2 simulates truncated JSON
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              { content: { parts: [{ text: '{"exists":true,"definition":"Truncat' }] } },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      // Model #3 succeeds with a thought part + array wrapper + extra key
+      return new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [
+                  { thought: true, text: 'Let me think about Xilófono...' },
+                  {
+                    text: JSON.stringify([
+                      {
+                        exists: true,
+                        word: 'Xilófono',
+                        definition:
+                          'Instrumento musical de percusión formado por láminas de madera. No es un animal.',
+                      },
+                    ]),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    },
+  });
+
+  const res = await app.request('/v1/define-word', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ category: 'Animal', word: 'Xilofono', lang: 'es' }),
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as {
+    definition: string;
+    exists: boolean;
+    source: string;
+  };
+  assert.equal(callCount, 3);
+  assert.equal(body.source, 'gemini');
+  assert.equal(body.exists, true);
+  assert.match(body.definition, /Instrumento musical/);
+});

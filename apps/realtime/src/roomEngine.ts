@@ -1288,7 +1288,7 @@ export async function defineWordViaAwsApi(params: {
   lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{ definition: string; exists: boolean } | null> {
-  const { apiBaseUrl, category, word, lang = 'es', timeoutMs = 6000 } = params;
+  const { apiBaseUrl, category, word, lang = 'es', timeoutMs = 13000 } = params;
   const base = apiBaseUrl.trim().replace(/\/+$/, '');
   if (!base) return null;
 

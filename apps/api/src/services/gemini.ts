@@ -80,6 +80,51 @@ function buildSafeGeminiUrl(model: string): URL {
 
 export type FetchLike = typeof fetch;
 
+interface GeminiRawResponse {
+  candidates?: {
+    content?: {
+      parts?: { text?: string; thought?: boolean }[];
+    };
+  }[];
+}
+
+function buildThinkingConfig(
+  model: string
+): { thinkingConfig: { thinkingBudget: number } } | Record<string, never> {
+  if (model.startsWith('gemini-2.5-')) {
+    return { thinkingConfig: { thinkingBudget: 0 } };
+  }
+  return {};
+}
+
+function extractGeminiResponseText(rawBody: GeminiRawResponse): string {
+  const parts = rawBody?.candidates?.[0]?.content?.parts ?? [];
+  const answerText = parts
+    .filter((p) => !p.thought && typeof p.text === 'string')
+    .map((p) => p.text ?? '')
+    .join('');
+  const fallbackText =
+    answerText || parts.find((p) => typeof p.text === 'string')?.text || '';
+  return fallbackText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```\s*$/i, '')
+    .trim();
+}
+
+function parseJsonLoose(rawText: string): unknown {
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    const firstBrace = rawText.indexOf('{');
+    const lastBrace = rawText.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      return JSON.parse(rawText.slice(firstBrace, lastBrace + 1));
+    }
+    throw new Error('INVALID_JSON');
+  }
+}
+
 export async function evaluateWithGemini(params: {
   items: GeminiEvalItem[];
   apiKey: string;
@@ -108,9 +153,14 @@ export async function evaluateWithGemini(params: {
     word: item.word,
   }));
 
+  const deadline = Date.now() + Math.max(timeoutMs * 2, 11000);
+
   for (const model of GEMINI_FREE_MODELS) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1200) break;
+    const attemptTimeoutMs = Math.min(timeoutMs, remainingMs);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const targetUrl = buildSafeGeminiUrl(model);
@@ -132,8 +182,9 @@ export async function evaluateWithGemini(params: {
           ],
           generationConfig: {
             temperature: 0,
-            maxOutputTokens: 600, // Módulo 8 (LLM10): hard output token ceiling
+            maxOutputTokens: 700, // Módulo 8 (LLM10): hard output token ceiling
             responseMimeType: 'application/json',
+            ...buildThinkingConfig(model),
           },
         }),
         signal: controller.signal,
@@ -141,34 +192,25 @@ export async function evaluateWithGemini(params: {
 
       clearTimeout(timer);
 
-      if (response.status === 404) {
-        continue;
+      if (response.status === 401 || response.status === 403) {
+        return { verdicts, usedAi: false };
       }
 
       if (!response.ok) {
-        return { verdicts, usedAi: false };
+        continue;
       }
 
-      const rawBody = (await response.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-
-      const rawText = rawBody?.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-      if (!rawText) {
-        return { verdicts, usedAi: false };
+      const rawBody = (await response.json()) as GeminiRawResponse;
+      const stripped = extractGeminiResponseText(rawBody);
+      if (!stripped) {
+        continue;
       }
-
-      const stripped = rawText
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```\s*$/i, '')
-        .trim();
 
       // Módulo 8 (LLM05) & Módulo 6 (API10): Zero-Trust strict Zod schema validation on model output
-      const parsedJson: unknown = JSON.parse(stripped);
+      const parsedJson: unknown = parseJsonLoose(stripped);
       const checked = GeminiOutputSchema.safeParse(parsedJson);
       if (!checked.success) {
-        return { verdicts, usedAi: false };
+        continue;
       }
 
       for (const row of checked.data.items) {
@@ -190,7 +232,7 @@ export async function evaluateWithGemini(params: {
       return { verdicts, usedAi: verdicts.size > 0 };
     } catch {
       clearTimeout(timer);
-      return { verdicts, usedAi: false };
+      continue;
     }
   }
 
@@ -225,9 +267,14 @@ export async function generateHintWithGemini(params: {
   const targetLetter = normalizeWord(letter).slice(0, 1);
   if (!targetLetter) return null;
 
+  const deadline = Date.now() + Math.max(timeoutMs * 2, 8000);
+
   for (const model of GEMINI_FREE_MODELS) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1000) break;
+    const attemptTimeoutMs = Math.min(timeoutMs, remainingMs);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const targetUrl = buildSafeGeminiUrl(model);
@@ -257,28 +304,24 @@ export async function generateHintWithGemini(params: {
           ],
           generationConfig: {
             temperature: 0.7,
-            maxOutputTokens: 60,
+            maxOutputTokens: 80,
             responseMimeType: 'application/json',
+            ...buildThinkingConfig(model),
           },
         }),
         signal: controller.signal,
       });
       clearTimeout(timer);
-      if (response.status === 404) continue;
-      if (!response.ok) return null;
+      if (response.status === 401 || response.status === 403) return null;
+      if (!response.ok) continue;
 
-      const rawBody = (await response.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const rawText = (rawBody?.candidates?.[0]?.content?.parts?.[0]?.text ?? '')
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```\s*$/i, '')
-        .trim();
+      const rawBody = (await response.json()) as GeminiRawResponse;
+      const rawText = extractGeminiResponseText(rawBody);
+      if (!rawText) continue;
 
       let candidate = rawText;
       try {
-        const parsed = JSON.parse(rawText) as { word?: unknown };
+        const parsed = parseJsonLoose(rawText) as { word?: unknown };
         if (typeof parsed?.word === 'string') {
           candidate = parsed.word;
         }
@@ -296,10 +339,10 @@ export async function generateHintWithGemini(params: {
       ) {
         return rawWord;
       }
-      return null;
+      continue;
     } catch {
       clearTimeout(timer);
-      return null;
+      continue;
     }
   }
 
@@ -349,9 +392,14 @@ export async function defineWordWithGemini(params: {
   const cleanKey = apiKey.trim();
   if (!cleanKey) return null;
 
+  const deadline = Date.now() + Math.max(timeoutMs * 2, 12000);
+
   for (const model of GEMINI_FREE_MODELS) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs < 1200) break;
+    const attemptTimeoutMs = Math.min(timeoutMs, remainingMs);
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const timer = setTimeout(() => controller.abort(), attemptTimeoutMs);
 
     try {
       const targetUrl = buildSafeGeminiUrl(model);
@@ -379,37 +427,41 @@ export async function defineWordWithGemini(params: {
           ],
           generationConfig: {
             temperature: 0.1,
-            maxOutputTokens: 200,
+            maxOutputTokens: 350,
             responseMimeType: 'application/json',
+            responseSchema: {
+              type: 'OBJECT',
+              properties: {
+                exists: { type: 'BOOLEAN' },
+                definition: { type: 'STRING' },
+              },
+              required: ['exists', 'definition'],
+            },
+            ...buildThinkingConfig(model),
           },
         }),
         signal: controller.signal,
       });
 
       clearTimeout(timer);
-      if (response.status === 404) continue;
-      if (!response.ok) return null;
+      if (response.status === 401 || response.status === 403) return null;
+      if (!response.ok) continue;
 
-      const rawBody = (await response.json()) as {
-        candidates?: { content?: { parts?: { text?: string }[] } }[];
-      };
-      const rawText = (rawBody?.candidates?.[0]?.content?.parts?.[0]?.text ?? '')
-        .replace(/^```json\s*/i, '')
-        .replace(/^```\s*/i, '')
-        .replace(/```\s*$/i, '')
-        .trim();
-      if (!rawText) return null;
+      const rawBody = (await response.json()) as GeminiRawResponse;
+      const rawText = extractGeminiResponseText(rawBody);
+      if (!rawText) continue;
 
-      const parsedJson: unknown = JSON.parse(rawText);
-      const checked = GeminiDefinitionOutputSchema.safeParse(parsedJson);
+      const parsedRaw: unknown = parseJsonLoose(rawText);
+      const candidateObj = Array.isArray(parsedRaw) ? parsedRaw[0] : parsedRaw;
+      const checked = GeminiDefinitionOutputSchema.safeParse(candidateObj);
       if (!checked.success || !checked.data.definition) {
-        return null;
+        continue;
       }
 
       return checked.data;
     } catch {
       clearTimeout(timer);
-      return null;
+      continue;
     }
   }
 

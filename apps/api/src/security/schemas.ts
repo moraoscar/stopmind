@@ -100,17 +100,15 @@ export const GeminiOutputSchema = z
   })
   .strict();
 
-export const GeminiDefinitionOutputSchema = z
-  .object({
-    exists: z.boolean(),
-    definition: z
-      .string()
-      .transform((v) =>
-        canonicalizeInput(v)
-          .replace(/[<>"'`{}[\]]/g, '')
-          .slice(0, 220)
-      ),
-  })
-  .strict();
+export const GeminiDefinitionOutputSchema = z.object({
+  exists: z.boolean().optional().default(true),
+  definition: z
+    .string()
+    .transform((v) =>
+      canonicalizeInput(v)
+        .replace(/[<>"'`{}[\]]/g, '')
+        .slice(0, 240)
+    ),
+});
 
 export const MAX_PAYLOAD_BYTES = 4096; // 4 KB hard ceiling (OWASP API4 / LLM10)

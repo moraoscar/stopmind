@@ -33,7 +33,7 @@ Globals:
     Architectures:
       - arm64
     MemorySize: 256
-    Timeout: 8
+    Timeout: 15
 
 Resources:
   # Single-table DynamoDB (Always Free: 25GB + 25 RCU/WCU)

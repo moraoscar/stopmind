@@ -177,7 +177,7 @@ export async function fetchWordDefinitionViaBackend(params: {
   lang?: AppLanguage;
   timeoutMs?: number;
 }): Promise<{ definition: string; exists: boolean } | null> {
-  const { category, word, lang = 'es', timeoutMs = 6000 } = params;
+  const { category, word, lang = 'es', timeoutMs = 13000 } = params;
   const apiBase = getApiBaseUrl();
   if (!apiBase) return null;
 
