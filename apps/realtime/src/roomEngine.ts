@@ -568,6 +568,7 @@ export class OnlineRoomEngine {
       p.totalScore = 0;
       p.filledCount = 0;
     }
+    this.transport.trackKpiEvent?.('game_started_online');
     this.startRound();
   }
 

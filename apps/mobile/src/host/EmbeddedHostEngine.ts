@@ -235,6 +235,7 @@ export class EmbeddedHostEngine {
       p.totalScore = 0;
       p.filledCount = 0;
     }
+    reportKpiEventViaBackend('game_started_lan');
     this.startRound();
   }
 

@@ -68,6 +68,8 @@ export const KpiEventRequestSchema = z
     event: z.enum([
       'room_created_online',
       'room_created_lan',
+      'game_started_online',
+      'game_started_lan',
       'game_started_solo',
       'debate_started',
       'debate_approved',

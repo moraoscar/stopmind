@@ -315,6 +315,20 @@ test('POST /v1/kpi-event records whitelisted zero-PII counters and rejects unkno
   });
   assert.equal(okOnline.status, 200);
 
+  const okStartedOnline = await app.request('/v1/kpi-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'game_started_online' }),
+  });
+  assert.equal(okStartedOnline.status, 200);
+
+  const okStartedLan = await app.request('/v1/kpi-event', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ event: 'game_started_lan' }),
+  });
+  assert.equal(okStartedLan.status, 200);
+
   const okDebate = await app.request('/v1/kpi-event', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -324,6 +338,8 @@ test('POST /v1/kpi-event records whitelisted zero-PII counters and rejects unkno
 
   const counters = getMemoryKpiCounters();
   assert.equal(counters.roomsOnline, 1);
+  assert.equal(counters.gamesStartedOnline, 1);
+  assert.equal(counters.gamesStartedLan, 1);
   assert.equal(counters.debatesRejected, 1);
 });
 

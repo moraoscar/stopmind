@@ -7,6 +7,8 @@ export const KPI_DAY_PREFIX = 'KPI#DAY#';
 export type KpiCounters = Partial<{
   roomsOnline: number;
   roomsLan: number;
+  gamesStartedOnline: number;
+  gamesStartedLan: number;
   gamesSolo: number;
   roundsValidated: number;
   wordsSubmitted: number;
@@ -25,6 +27,8 @@ export type KpiCounters = Partial<{
 const ALLOWED_COUNTER_KEYS: readonly (keyof KpiCounters)[] = [
   'roomsOnline',
   'roomsLan',
+  'gamesStartedOnline',
+  'gamesStartedLan',
   'gamesSolo',
   'roundsValidated',
   'wordsSubmitted',
@@ -43,6 +47,8 @@ const ALLOWED_COUNTER_KEYS: readonly (keyof KpiCounters)[] = [
 const EVENT_TO_COUNTER: Record<KpiEventName, keyof KpiCounters> = {
   room_created_online: 'roomsOnline',
   room_created_lan: 'roomsLan',
+  game_started_online: 'gamesStartedOnline',
+  game_started_lan: 'gamesStartedLan',
   game_started_solo: 'gamesSolo',
   debate_started: 'debatesStarted',
   debate_approved: 'debatesApproved',

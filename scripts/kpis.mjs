@@ -58,6 +58,8 @@ function parseKpiItem(item) {
   return {
     roomsOnline: num(item.roomsOnline),
     roomsLan: num(item.roomsLan),
+    gamesStartedOnline: num(item.gamesStartedOnline),
+    gamesStartedLan: num(item.gamesStartedLan),
     gamesSolo: num(item.gamesSolo),
     roundsValidated: num(item.roundsValidated),
     wordsSubmitted: num(item.wordsSubmitted),
@@ -305,9 +307,13 @@ function main() {
       `  ${C.yellow}Aún sin registros en KPI#TOTAL.${C.reset} ${C.dim}(Se empezarán a acumular automáticamente al desplegar apps/api y apps/realtime).${C.reset}\n`
     );
   } else {
-    const totalRooms = t.roomsOnline + t.roomsLan + t.gamesSolo;
+    const totalLobbies = t.roomsOnline + t.roomsLan;
+    const totalStarted = t.gamesStartedOnline + t.gamesStartedLan + t.gamesSolo;
     console.log(
-      `  Salas / partidas creadas : ${C.bold}${fmt(totalRooms)}${C.reset}  ${C.dim}(Online: ${fmt(t.roomsOnline)} · Wi-Fi: ${fmt(t.roomsLan)} · Solo: ${fmt(t.gamesSolo)})${C.reset}`
+      `  Salas abiertas (lobbies) : ${C.bold}${fmt(totalLobbies)}${C.reset}  ${C.dim}(Online: ${fmt(t.roomsOnline)} · Wi-Fi: ${fmt(t.roomsLan)})${C.reset}`
+    );
+    console.log(
+      `  Partidas jugadas (≥1 r.) : ${C.bold}${fmt(totalStarted)}${C.reset}  ${C.dim}(Online: ${fmt(t.gamesStartedOnline)} · Wi-Fi: ${fmt(t.gamesStartedLan)} · Solo: ${fmt(t.gamesSolo)})${C.reset}`
     );
     console.log(
       `  Rondas validadas (IA)    : ${C.bold}${fmt(t.roundsValidated)}${C.reset}`
@@ -362,12 +368,26 @@ function main() {
       const cw = cwHistory?.byDay?.[day];
       const rounds = Math.max(ddb?.roundsValidated ?? 0, cw?.rounds ?? 0);
       const words = Math.max(ddb?.wordsSubmitted ?? 0, cw?.words ?? 0);
-      const rooms =
-        (ddb?.roomsOnline ?? 0) + (ddb?.roomsLan ?? 0) + (ddb?.gamesSolo ?? 0);
+      const lobbies = (ddb?.roomsOnline ?? 0) + (ddb?.roomsLan ?? 0);
+      const started =
+        (ddb?.gamesStartedOnline ?? 0) +
+        (ddb?.gamesStartedLan ?? 0) +
+        (ddb?.gamesSolo ?? 0);
       const debates = ddb?.debatesStarted ?? 0;
-      return { day, rooms, rounds, words, valid: ddb?.wordsValid ?? null, debates };
+      return {
+        day,
+        lobbies,
+        started,
+        rounds,
+        words,
+        valid: ddb?.wordsValid ?? null,
+        debates,
+      };
     })
-    .filter((row) => row.rounds > 0 || row.rooms > 0 || row.debates > 0);
+    .filter(
+      (row) =>
+        row.rounds > 0 || row.lobbies > 0 || row.started > 0 || row.debates > 0
+    );
 
   console.log(
     `${C.bold}📅 Actividad diaria (últimos ${daysWindow} días con movimiento)${C.reset}`
@@ -377,16 +397,17 @@ function main() {
   } else {
     const maxRounds = Math.max(...mergedDays.map((r) => r.rounds), 1);
     console.log(
-      `  ${C.dim}Fecha        Salas   Rondas   Palabras   Debates  Actividad${C.reset}`
+      `  ${C.dim}Fecha       Lobbies  Partidas  Rondas  Palabras  Debates  Actividad${C.reset}`
     );
     for (const r of mergedDays) {
-      const roomsStr = String(r.rooms).padStart(5);
+      const lobbiesStr = String(r.lobbies).padStart(7);
+      const startedStr = String(r.started).padStart(8);
       const roundsStr = String(r.rounds).padStart(6);
       const wordsStr = String(r.words).padStart(8);
       const debatesStr = String(r.debates).padStart(7);
       const graph = `${C.magenta}${bar(r.rounds, maxRounds)}${C.reset}`;
       console.log(
-        `  ${r.day}   ${roomsStr}   ${roundsStr}   ${wordsStr}   ${debatesStr}  ${graph}`
+        `  ${r.day}  ${lobbiesStr}  ${startedStr}  ${roundsStr}  ${wordsStr}  ${debatesStr}  ${graph}`
       );
     }
     console.log('');
